@@ -1,5 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import { MAX_CAPACITY_LIMIT } from '../constants/academicCatalog';
 import { getCairoDateString } from './attendanceService';
+import { validateEgyptianMobilePhone } from '../utils/phoneValidation';
 import { 
   GroupClass, 
   Teacher, 
@@ -9,13 +11,109 @@ import {
   WeeklyAttendancePoint,
   CreateStudentInput,
   CreateGroupInput,
-  CreateTeacherInput
+  UpdateGroupInput,
+  CreateTeacherInput,
+  RoomBoardType,
+  StudentStatusReasonCategory
 } from '../types/database';
+
+export interface GroupDetailsStudentItem {
+  id: string;
+  full_name: string;
+  student_code: string;
+  grade_level: string;
+  status: Student['status'];
+  parent_name: string | null;
+  parent_phone: string | null;
+  status_reason_category?: StudentStatusReasonCategory | null;
+  status_reason?: string | null;
+}
+
+export interface GroupWithDetails extends GroupClass {
+  room_details?: {
+    id: string;
+    name: string;
+    capacity: number;
+    floor_or_location: string | null;
+    has_ac: boolean;
+    board_type: RoomBoardType;
+    is_active: boolean;
+  } | null;
+  sessions: Array<{
+    id: string;
+    day_of_week: number;
+    start_time: string;
+    end_time: string;
+    room_id: string;
+    room_name: string | null;
+    notes: string | null;
+  }>;
+  weekly_hours: number;
+  students: GroupDetailsStudentItem[];
+}
 
 export interface ServiceResult<T> {
   data: T | null;
   error: string | null;
   code?: string;
+}
+
+export interface InviteTeacherResult {
+  ok: boolean;
+  code:
+    | 'INVITED_AND_LINKED'
+    | 'ALREADY_LINKED'
+    | 'EXISTING_ACCOUNT'
+    | 'INVITE_FAILED'
+    | 'PROFILE_FAILED'
+    | 'LINK_FAILED'
+    | 'DEMO_MODE_UNSUPPORTED'
+    | string;
+  step?: 'invite' | 'profile' | 'link' | 'existing_account';
+  teacherId: string;
+  userId?: string;
+  email?: string;
+  existingRole?: string | null;
+  message?: string;
+}
+
+export interface ParentChildLinkSummary {
+  link_id: string;
+  student_id: string;
+  full_name: string;
+  student_code: string;
+  grade_level: string;
+  group_id: string | null;
+  group_name: string | null;
+}
+
+export interface AdminParentAccount {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  role: 'parent';
+  created_at: string;
+  children: ParentChildLinkSummary[];
+}
+
+export interface InvitePortalUserResult {
+  ok: boolean;
+  code:
+    | 'INVITED_AND_LINKED'
+    | 'ALREADY_LINKED'
+    | 'EXISTING_ACCOUNT'
+    | 'INVITE_FAILED'
+    | 'PROFILE_FAILED'
+    | 'LINK_FAILED'
+    | 'DEMO_MODE_UNSUPPORTED'
+    | string;
+  failedStep?: 'invite' | 'profile' | 'link' | 'existing_account';
+  role?: 'student' | 'parent' | 'teacher';
+  userId?: string;
+  email?: string;
+  existingRole?: string | null;
+  message?: string;
 }
 
 export interface AdminDashboardOverviewData {
@@ -28,6 +126,89 @@ export interface AdminDashboardOverviewData {
   weeklyAttendance: WeeklyAttendancePoint[];
   recentActivities: RecentActivity[];
   studentAttendance: AttendanceRecord[];
+}
+
+interface RawGroupRow {
+  id: string;
+  name: string;
+  grade_level: string;
+  teacher_id?: string | null;
+  teachers?: { full_name?: string | null } | null;
+  subject?: string | null;
+  room_id?: string | null;
+  room?: string | null;
+  capacity?: number | null;
+  enrolled_count?: number | null;
+  schedule?: string | null;
+  is_archived?: boolean | null;
+  archived_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+interface RawStudentRow {
+  id: string;
+  user_id?: string | null;
+  full_name: string;
+  student_code: string;
+  group_id: string | null;
+  groups?: { name?: string | null } | null;
+  grade_level: string;
+  qr_code_hash: string;
+  parent_name?: string | null;
+  parent_phone?: string | null;
+  status: Student['status'];
+  status_reason_category?: StudentStatusReasonCategory | null;
+  status_reason?: string | null;
+  status_updated_at?: string | null;
+  created_at: string;
+}
+
+interface RawTeacherRow {
+  id: string;
+  user_id?: string | null;
+  full_name: string;
+  subject: string;
+  email: string;
+  phone?: string | null;
+  room_number?: string | null;
+  created_at: string;
+}
+
+interface RawAttendanceOverviewRow {
+  id: string;
+  student_id: string;
+  students?: { full_name?: string | null } | null;
+  groups?: { name?: string | null } | null;
+  status: AttendanceRecord['status'];
+  check_in_time?: string | null;
+  date: string;
+  scan_method?: AttendanceRecord['method'];
+}
+
+interface RawActivityRow {
+  id: string;
+  title: string;
+  description: string;
+  created_at: string;
+  type: RecentActivity['type'];
+}
+
+function getServiceErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg) return msg;
+  }
+  return fallback;
+}
+
+async function logActivitySafely(title: string, description: string, type: RecentActivity['type']): Promise<void> {
+  try {
+    await supabase.from('activity_logs').insert([{ title, description, type }]);
+  } catch (err: unknown) {
+    console.warn('Activity log write skipped:', getServiceErrorMessage(err, 'Unknown error'));
+  }
 }
 
 export const adminService = {
@@ -53,24 +234,27 @@ export const adminService = {
         return { data: null, error: error.message, code: error.code };
       }
 
-      const formatted: GroupClass[] = (data || []).map((d: any) => ({
+      const formatted: GroupClass[] = ((data || []) as RawGroupRow[]).map((d) => ({
         id: d.id,
         name: d.name,
         grade_level: d.grade_level,
         teacher_id: d.teacher_id,
         teacher_name: d.teachers?.full_name || 'Unassigned',
         subject: d.subject || 'General',
+        room_id: d.room_id ?? null,
         room: d.room || 'Room 204',
         capacity: d.capacity ?? 30,
         enrolled_count: d.enrolled_count ?? 0,
         schedule: d.schedule,
+        is_archived: Boolean(d.is_archived),
+        archived_at: d.archived_at ?? null,
         created_at: d.created_at,
         updated_at: d.updated_at,
       }));
 
       return { data: formatted, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to fetch classes' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to fetch classes') };
     }
   },
 
@@ -88,14 +272,14 @@ export const adminService = {
     try {
       const { data, error } = await supabase
         .from('students')
-        .select('*, groups(name)')
+        .select('*, groups!students_group_id_fkey(name)')
         .order('created_at', { ascending: false });
 
       if (error) {
         return { data: null, error: error.message, code: error.code };
       }
 
-      const formatted: Student[] = (data || []).map((s: any) => ({
+      const formatted: Student[] = ((data || []) as RawStudentRow[]).map((s) => ({
         id: s.id,
         user_id: s.user_id,
         full_name: s.full_name,
@@ -107,12 +291,15 @@ export const adminService = {
         parent_name: s.parent_name,
         parent_phone: s.parent_phone,
         status: s.status,
+        status_reason_category: s.status_reason_category ?? null,
+        status_reason: s.status_reason ?? null,
+        status_updated_at: s.status_updated_at ?? null,
         created_at: s.created_at,
       }));
 
       return { data: formatted, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to fetch students' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to fetch students') };
     }
   },
 
@@ -141,12 +328,12 @@ export const adminService = {
         return { data: null, error: groupsRes.error.message, code: groupsRes.error.code };
       }
 
-      const groups = groupsRes.data || [];
+      const groups = (groupsRes.data || []) as Array<{ id: string; name: string; teacher_id: string | null }>;
 
-      const formatted: Teacher[] = (teachersRes.data || []).map((t: any) => {
+      const formatted: Teacher[] = ((teachersRes.data || []) as RawTeacherRow[]).map((t) => {
         const assignedClasses = groups
-          .filter((g: any) => g.teacher_id === t.id)
-          .map((g: any) => g.name);
+          .filter((g) => g.teacher_id === t.id)
+          .map((g) => g.name);
 
         return {
           id: t.id,
@@ -168,8 +355,8 @@ export const adminService = {
       });
 
       return { data: formatted, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to fetch teachers' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to fetch teachers') };
     }
   },
 
@@ -270,7 +457,7 @@ export const adminService = {
         };
       });
 
-      const studentAttendance: AttendanceRecord[] = (recentAttendanceRes.data || []).map((item: any) => ({
+      const studentAttendance: AttendanceRecord[] = ((recentAttendanceRes.data || []) as RawAttendanceOverviewRow[]).map((item) => ({
         id: item.id,
         student_id: item.student_id,
         student_name: item.students?.full_name || 'Student',
@@ -281,7 +468,7 @@ export const adminService = {
         method: item.scan_method,
       }));
 
-      const recentActivities: RecentActivity[] = (activityRes.data || []).map((act: any) => ({
+      const recentActivities: RecentActivity[] = ((activityRes.data || []) as RawActivityRow[]).map((act) => ({
         id: act.id,
         title: act.title,
         description: act.description,
@@ -317,8 +504,8 @@ export const adminService = {
         },
         error: null,
       };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to load dashboard overview' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to load dashboard overview') };
     }
   },
 
@@ -348,6 +535,14 @@ export const adminService = {
       return { data: null, error: 'Grade level is required.' };
     }
 
+    const phoneValidation = validateEgyptianMobilePhone(input.parent_phone, { required: false });
+    if (!phoneValidation.valid) {
+      return {
+        data: null,
+        error: 'Please enter a valid Egyptian mobile number (010, 011, 012, or 015 — 11 digits).',
+      };
+    }
+
     // Generate or format student_code
     const studentCode = (input.student_code || '').trim() || `ET-${Math.floor(1000 + Math.random() * 9000)}`;
     // Use random unique identifier for newly created students, preserving any provided identifier
@@ -371,7 +566,7 @@ export const adminService = {
       const { data, error } = await supabase
         .from('students')
         .insert([payload])
-        .select('*, groups(name)')
+        .select('*, groups!students_group_id_fkey(name)')
         .single();
 
       if (error) {
@@ -387,15 +582,7 @@ export const adminService = {
       }
 
       // Log activity
-      try {
-        await supabase.from('activity_logs').insert([
-          {
-            title: 'New student enrolled',
-            description: `${data.full_name} • ${data.grade_level}`,
-            type: 'student',
-          },
-        ]);
-      } catch {}
+      await logActivitySafely('New student enrolled', `${data.full_name} • ${data.grade_level}`, 'student');
 
       const createdStudent: Student = {
         id: data.id,
@@ -413,8 +600,8 @@ export const adminService = {
       };
 
       return { data: createdStudent, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to save student to database' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to save student to database') };
     }
   },
 
@@ -439,16 +626,31 @@ export const adminService = {
       return { data: null, error: 'Grade level is required.' };
     }
 
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const effectiveCapacity = input.capacity === undefined ? 30 : input.capacity;
+    if (!Number.isInteger(effectiveCapacity) || effectiveCapacity <= 0) {
+      return { data: null, error: 'Capacity must be a positive whole number.' };
+    }
+    if (effectiveCapacity > MAX_CAPACITY_LIMIT) {
+      return {
+        data: null,
+        error: `Capacity cannot exceed the maximum limit of ${MAX_CAPACITY_LIMIT} students.`,
+      };
+    }
+
     try {
-      const payload = {
+      const payload: Record<string, unknown> = {
         name: trimmedName,
         grade_level: trimmedGrade,
         subject: input.subject?.trim() || 'General',
         room: input.room?.trim() || 'Room 204',
-        capacity: input.capacity && input.capacity > 0 ? input.capacity : 30,
+        capacity: effectiveCapacity,
         teacher_id: input.teacher_id || null,
         schedule: input.schedule?.trim() || 'Sun - Thu: 08:00 AM - 02:00 PM',
       };
+      if (input.room_id !== undefined) {
+        payload.room_id = input.room_id && uuidRegex.test(input.room_id) ? input.room_id : null;
+      }
 
       const { data, error } = await supabase
         .from('groups')
@@ -460,15 +662,7 @@ export const adminService = {
         return { data: null, error: error.message, code: error.code };
       }
 
-      try {
-        await supabase.from('activity_logs').insert([
-          {
-            title: 'Class group created',
-            description: `${data.name} • ${data.subject}`,
-            type: 'schedule',
-          },
-        ]);
-      } catch {}
+      await logActivitySafely('Class group created', `${data.name} • ${data.subject}`, 'schedule');
 
       const createdGroup: GroupClass = {
         id: data.id,
@@ -477,6 +671,7 @@ export const adminService = {
         teacher_id: data.teacher_id,
         teacher_name: data.teachers?.full_name || 'Unassigned',
         subject: data.subject,
+        room_id: data.room_id ?? null,
         room: data.room,
         capacity: data.capacity,
         enrolled_count: data.enrolled_count ?? 0,
@@ -486,8 +681,214 @@ export const adminService = {
       };
 
       return { data: createdGroup, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to save group to database' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to save group to database') };
+    }
+  },
+
+  /**
+   * Updates editable metadata for an existing class group in Supabase.
+   * Preserves teacher_id, enrolled_count, id, and all historical/membership links.
+   */
+  async updateClass(input: UpdateGroupInput): Promise<ServiceResult<GroupClass>> {
+    if (!isSupabaseConfigured()) {
+      return {
+        data: null,
+        error: 'Supabase credentials are not configured in .env',
+      };
+    }
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!input.id || !uuidRegex.test(input.id)) {
+      return { data: null, error: 'A valid group UUID is required.' };
+    }
+
+    const trimmedName = (input.name || '').trim();
+    if (!trimmedName) {
+      return { data: null, error: 'Group/Class name is required.' };
+    }
+
+    const trimmedGrade = (input.grade_level || '').trim();
+    if (!trimmedGrade) {
+      return { data: null, error: 'Grade level is required.' };
+    }
+
+    if (!Number.isInteger(input.capacity) || input.capacity <= 0) {
+      return { data: null, error: 'Capacity must be a positive whole number.' };
+    }
+    if (input.capacity > MAX_CAPACITY_LIMIT) {
+      return {
+        data: null,
+        error: `Capacity cannot exceed the maximum limit of ${MAX_CAPACITY_LIMIT} students.`,
+      };
+    }
+
+    try {
+      const payload: Record<string, unknown> = {
+        name: trimmedName,
+        grade_level: trimmedGrade,
+        subject: input.subject?.trim() || 'General',
+        room: input.room?.trim() || 'Room 204',
+        capacity: input.capacity,
+        schedule: input.schedule?.trim() || 'Sun - Thu: 08:00 AM - 02:00 PM',
+        updated_at: new Date().toISOString(),
+      };
+      if (input.room_id !== undefined) {
+        payload.room_id = input.room_id && uuidRegex.test(input.room_id) ? input.room_id : null;
+      }
+
+      const { data, error } = await supabase
+        .from('groups')
+        .update(payload)
+        .eq('id', input.id)
+        .select('*, teachers(full_name)')
+        .maybeSingle();
+
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+
+      if (!data) {
+        return { data: null, error: 'Class group not found or you lack permission to update it.' };
+      }
+
+      await logActivitySafely('Class group updated', `${data.name} • ${data.subject}`, 'schedule');
+
+      const updatedGroup: GroupClass = {
+        id: data.id,
+        name: data.name,
+        grade_level: data.grade_level,
+        teacher_id: data.teacher_id,
+        teacher_name: data.teachers?.full_name || 'Unassigned',
+        subject: data.subject,
+        room_id: data.room_id ?? null,
+        room: data.room,
+        capacity: data.capacity,
+        enrolled_count: data.enrolled_count ?? 0,
+        schedule: data.schedule,
+        created_at: data.created_at,
+        updated_at: data.updated_at,
+      };
+
+      return { data: updatedGroup, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to update group in database') };
+    }
+  },
+
+  async deleteGroup(
+    groupId: string
+  ): Promise<ServiceResult<{ deleted: boolean; id: string; detached_students: number }>> {
+    if (!isSupabaseConfigured()) {
+      return {
+        data: null,
+        error: 'Supabase credentials are not configured in .env',
+      };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!groupId || !uuidRegex.test(groupId.trim())) {
+      return { data: null, error: 'A valid group UUID is required.' };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_delete_group', {
+        p_group_id: groupId.trim(),
+      });
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      await logActivitySafely('Class group deleted', `Group ${groupId.trim()} deleted`, 'schedule');
+      return {
+        data: data as { deleted: boolean; id: string; detached_students: number },
+        error: null,
+      };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to delete class group') };
+    }
+  },
+
+  async archiveGroup(
+    groupId: string
+  ): Promise<ServiceResult<{ archived: boolean; already_archived?: boolean; id: string; name?: string; detached_students: number }>> {
+    if (!isSupabaseConfigured()) {
+      return {
+        data: null,
+        error: 'Supabase credentials are not configured in .env',
+      };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!groupId || !uuidRegex.test(groupId.trim())) {
+      return { data: null, error: 'A valid group UUID is required.' };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_archive_group', {
+        p_group_id: groupId.trim(),
+      });
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      return {
+        data: data as {
+          archived: boolean;
+          already_archived?: boolean;
+          id: string;
+          name?: string;
+          detached_students: number;
+        },
+        error: null,
+      };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to archive class group') };
+    }
+  },
+
+  async unarchiveGroup(
+    groupId: string
+  ): Promise<ServiceResult<{ archived: boolean; id: string; name?: string }>> {
+    if (!isSupabaseConfigured()) {
+      return {
+        data: null,
+        error: 'Supabase credentials are not configured in .env',
+      };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!groupId || !uuidRegex.test(groupId.trim())) {
+      return { data: null, error: 'A valid group UUID is required.' };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_unarchive_group', {
+        p_group_id: groupId.trim(),
+      });
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      return {
+        data: data as { archived: boolean; id: string; name?: string },
+        error: null,
+      };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to restore class group') };
+    }
+  },
+
+  async getGroupsWithDetails(): Promise<ServiceResult<GroupWithDetails[]>> {
+    if (!isSupabaseConfigured()) {
+      return {
+        data: null,
+        error: 'Supabase credentials are not configured in .env',
+      };
+    }
+    try {
+      const { data, error } = await supabase.rpc('admin_list_groups_with_details');
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      const rows = Array.isArray(data) ? (data as GroupWithDetails[]) : [];
+      return { data: rows, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to fetch detailed groups') };
     }
   },
 
@@ -521,6 +922,13 @@ export const adminService = {
     }
 
     const trimmedPhone = (input.phone || '').trim() || null;
+    const phoneValidation = validateEgyptianMobilePhone(trimmedPhone, { required: false });
+    if (!phoneValidation.valid) {
+      return {
+        data: null,
+        error: 'Please enter a valid Egyptian mobile number (010, 011, 012, or 015 — 11 digits).',
+      };
+    }
 
     try {
       const payload: {
@@ -557,15 +965,7 @@ export const adminService = {
         return { data: null, error: error.message, code: error.code };
       }
 
-      try {
-        await supabase.from('activity_logs').insert([
-          {
-            title: 'Teacher added',
-            description: `${data.full_name} • ${data.subject} (${data.email})`,
-            type: 'teacher',
-          },
-        ]);
-      } catch {}
+      await logActivitySafely('Teacher added', `${data.full_name} • ${data.subject} (${data.email})`, 'teacher');
 
       const createdTeacher: Teacher = {
         id: data.id,
@@ -585,8 +985,82 @@ export const adminService = {
       };
 
       return { data: createdTeacher, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to create teacher' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to create teacher') };
+    }
+  },
+
+  /**
+   * Calls the server-side `invite-teacher` Edge Function for an already-saved teacher record.
+   * Keeps the Service Role key strictly on the server.
+   */
+  async inviteTeacherAccount(
+    teacherId: string,
+    redirectTo?: string
+  ): Promise<ServiceResult<InviteTeacherResult>> {
+    if (!isSupabaseConfigured()) {
+      return {
+        data: null,
+        error: 'Supabase credentials are not configured in .env',
+      };
+    }
+
+    const trimmedId = (teacherId || '').trim();
+    if (!trimmedId) {
+      return { data: null, error: 'Teacher ID is required.' };
+    }
+
+    const isLocalDemoMode =
+      (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim() === 'edutrack-local-demo-anon-key';
+    if (isLocalDemoMode) {
+      return {
+        data: {
+          ok: false,
+          code: 'DEMO_MODE_UNSUPPORTED',
+          teacherId: trimmedId,
+          message:
+            'Sending email invitations requires Supabase Auth. The teacher record was saved; link an existing demo account manually.',
+        },
+        error: null,
+      };
+    }
+
+    try {
+      const { data, error } = await supabase.functions.invoke('invite-teacher', {
+        body: {
+          teacherId: trimmedId,
+          redirectTo,
+        },
+      });
+
+      if (error) {
+        const context = (error as { context?: unknown }).context;
+        if (context && typeof (context as Response).json === 'function') {
+          try {
+            const errJson = (await (context as Response).json()) as InviteTeacherResult;
+            if (errJson && typeof errJson.code === 'string') {
+              return { data: errJson, error: null };
+            }
+          } catch {
+            // Fall through to generic invoke error
+          }
+        }
+        return {
+          data: null,
+          error: error.message || 'Failed to invoke invite-teacher function.',
+        };
+      }
+
+      if (!data || typeof data !== 'object') {
+        return { data: null, error: 'Unexpected response from invite-teacher function.' };
+      }
+
+      return { data: data as InviteTeacherResult, error: null };
+    } catch (err: unknown) {
+      return {
+        data: null,
+        error: getServiceErrorMessage(err, 'Failed to contact invitation service.'),
+      };
     }
   },
 
@@ -647,15 +1121,11 @@ export const adminService = {
         return { data: null, error: 'Class group not found or you lack permission to update it.' };
       }
 
-      try {
-        await supabase.from('activity_logs').insert([
-          {
-            title: 'Class instructor updated',
-            description: `${data.name} assigned to: ${data.teachers?.full_name || 'Unassigned'}`,
-            type: 'schedule',
-          },
-        ]);
-      } catch {}
+      await logActivitySafely(
+        'Class instructor updated',
+        `${data.name} assigned to: ${data.teachers?.full_name || 'Unassigned'}`,
+        'schedule'
+      );
 
       const updatedGroup: GroupClass = {
         id: data.id,
@@ -673,8 +1143,385 @@ export const adminService = {
       };
 
       return { data: updatedGroup, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to update group instructor' };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to update group instructor') };
+    }
+  },
+
+  /**
+   * Updates a student's enrollment status via narrow admin RPC with atomic expected-status compare.
+   */
+  async updateStudentStatus(
+    studentId: string,
+    newStatus: Student['status'],
+    expectedStatus: Student['status'] | null,
+    options?: {
+      reasonCategory?: StudentStatusReasonCategory | null;
+      reason?: string | null;
+    }
+  ): Promise<
+    ServiceResult<{
+      id: string;
+      status: Student['status'];
+      status_reason_category?: StudentStatusReasonCategory | null;
+      status_reason?: string | null;
+    }>
+  > {
+    if (!isSupabaseConfigured()) {
+      return {
+        data: null,
+        error: 'Supabase credentials are not configured in .env',
+      };
+    }
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!studentId || !uuidRegex.test(studentId.trim())) {
+      return { data: null, error: 'A valid student UUID is required.' };
+    }
+
+    const validStatuses: Student['status'][] = ['active', 'suspended', 'graduated'];
+    if (!validStatuses.includes(newStatus) || (expectedStatus !== null && !validStatuses.includes(expectedStatus))) {
+      return { data: null, error: 'Invalid student enrollment status.' };
+    }
+
+    const cleanCategory = options?.reasonCategory || null;
+    const cleanReason = options?.reason?.trim() || null;
+
+    try {
+      const rpcParams: Record<string, unknown> = {
+        p_student_id: studentId.trim(),
+        p_new_status: newStatus,
+        p_expected_status: expectedStatus,
+      };
+      if (cleanCategory) {
+        rpcParams.p_reason_category = cleanCategory;
+      }
+      if (cleanReason) {
+        rpcParams.p_reason = cleanReason;
+      }
+
+      const { data, error } = await supabase.rpc('update_student_enrollment_status', rpcParams);
+
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+
+      if (!data || data.id !== studentId.trim().toLowerCase() || data.status !== newStatus) {
+        return { data: null, error: 'Unexpected response from student status update.' };
+      }
+
+      await logActivitySafely(
+        'Student enrollment status updated',
+        `Student ${data.id} set to ${data.status}`,
+        'student'
+      );
+
+      const responseData: {
+        id: string;
+        status: Student['status'];
+        status_reason_category?: StudentStatusReasonCategory | null;
+        status_reason?: string | null;
+      } = {
+        id: data.id,
+        status: data.status,
+      };
+      if ('status_reason_category' in data) {
+        responseData.status_reason_category = data.status_reason_category ?? null;
+      }
+      if ('status_reason' in data) {
+        responseData.status_reason = data.status_reason ?? null;
+      }
+
+      return {
+        data: responseData,
+        error: null,
+      };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to update student enrollment status') };
+    }
+  },
+
+  async updateStudent(input: {
+    studentId: string;
+    full_name: string;
+    grade_level: string;
+    group_id: string | null;
+    parent_name?: string | null;
+    parent_phone?: string | null;
+  }): Promise<ServiceResult<Student>> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: 'Supabase credentials are not configured in .env' };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!input.studentId || !uuidRegex.test(input.studentId.trim())) {
+      return { data: null, error: 'A valid student UUID is required.' };
+    }
+    if (!input.full_name.trim() || input.full_name.trim().length < 2) {
+      return { data: null, error: 'Student full name must be at least 2 characters.' };
+    }
+    if (!input.grade_level.trim()) {
+      return { data: null, error: 'Grade level is required.' };
+    }
+    if (!validateEgyptianMobilePhone(input.parent_phone, { required: false }).valid) {
+      return {
+        data: null,
+        error: 'Please enter a valid Egyptian mobile number (010, 011, 012, or 015 — 11 digits).',
+      };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_update_student', {
+        p_student_id: input.studentId.trim(),
+        p_full_name: input.full_name.trim(),
+        p_grade_level: input.grade_level.trim(),
+        p_group_id: input.group_id && uuidRegex.test(input.group_id) ? input.group_id : null,
+        p_parent_name: input.parent_name?.trim() || null,
+        p_parent_phone: input.parent_phone?.trim() || null,
+      });
+
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+
+      const updated = data as Student;
+      await logActivitySafely('Student record updated', `${updated.full_name} updated`, 'student');
+      return { data: updated, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to update student record') };
+    }
+  },
+
+  async deleteStudent(studentId: string): Promise<ServiceResult<{ deleted: boolean; id: string }>> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: 'Supabase credentials are not configured in .env' };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!studentId || !uuidRegex.test(studentId.trim())) {
+      return { data: null, error: 'A valid student UUID is required.' };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_delete_student', {
+        p_student_id: studentId.trim(),
+      });
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      await logActivitySafely('Student record deleted', `Student ${studentId.trim()} deleted`, 'student');
+      return { data: data as { deleted: boolean; id: string }, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to delete student record') };
+    }
+  },
+
+  async updateTeacher(input: {
+    teacherId: string;
+    full_name: string;
+    subject: string;
+    email: string;
+    phone?: string | null;
+    room_number?: string | null;
+  }): Promise<ServiceResult<Teacher>> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: 'Supabase credentials are not configured in .env' };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!input.teacherId || !uuidRegex.test(input.teacherId.trim())) {
+      return { data: null, error: 'A valid teacher UUID is required.' };
+    }
+    if (!input.full_name.trim() || input.full_name.trim().length < 2) {
+      return { data: null, error: 'Teacher full name must be at least 2 characters.' };
+    }
+    if (!input.subject.trim()) {
+      return { data: null, error: 'Teacher subject is required.' };
+    }
+    if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(input.email.trim())) {
+      return { data: null, error: 'Please provide a valid email address.' };
+    }
+    if (!validateEgyptianMobilePhone(input.phone, { required: false }).valid) {
+      return {
+        data: null,
+        error: 'Please enter a valid Egyptian mobile number (010, 011, 012, or 015 — 11 digits).',
+      };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_update_teacher', {
+        p_teacher_id: input.teacherId.trim(),
+        p_full_name: input.full_name.trim(),
+        p_subject: input.subject.trim(),
+        p_email: input.email.trim().toLowerCase(),
+        p_phone: input.phone?.trim() || null,
+        p_room_number: input.room_number?.trim() || null,
+      });
+
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      const updated = data as Teacher;
+      await logActivitySafely('Teacher record updated', `${updated.full_name} updated`, 'teacher');
+      return { data: updated, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to update teacher record') };
+    }
+  },
+
+  async deleteTeacher(teacherId: string): Promise<ServiceResult<{ deleted: boolean; id: string }>> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: 'Supabase credentials are not configured in .env' };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!teacherId || !uuidRegex.test(teacherId.trim())) {
+      return { data: null, error: 'A valid teacher UUID is required.' };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_delete_teacher', {
+        p_teacher_id: teacherId.trim(),
+      });
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      await logActivitySafely('Teacher record deleted', `Teacher ${teacherId.trim()} deleted`, 'teacher');
+      return { data: data as { deleted: boolean; id: string }, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to delete teacher record') };
+    }
+  },
+
+  async getParentAccounts(): Promise<ServiceResult<AdminParentAccount[]>> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: 'Supabase credentials are not configured in .env' };
+    }
+    try {
+      const { data, error } = await supabase.rpc('admin_list_parent_accounts');
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      const rows = Array.isArray(data) ? (data as AdminParentAccount[]) : [];
+      return { data: rows, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to load parent accounts') };
+    }
+  },
+
+  async updateUserProfile(input: {
+    userId: string;
+    full_name: string;
+    phone?: string | null;
+  }): Promise<ServiceResult<{ id: string; email: string; full_name: string; role: string; phone: string | null }>> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: 'Supabase credentials are not configured in .env' };
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!input.userId || !uuidRegex.test(input.userId.trim())) {
+      return { data: null, error: 'A valid user UUID is required.' };
+    }
+    if (!input.full_name.trim() || input.full_name.trim().length < 2) {
+      return { data: null, error: 'Full name must be at least 2 characters.' };
+    }
+    if (!validateEgyptianMobilePhone(input.phone, { required: false }).valid) {
+      return {
+        data: null,
+        error: 'Please enter a valid Egyptian mobile number (010, 011, 012, or 015 — 11 digits).',
+      };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('admin_update_user_profile', {
+        p_user_id: input.userId.trim(),
+        p_full_name: input.full_name.trim(),
+        p_phone: input.phone?.trim() || null,
+      });
+      if (error) {
+        return { data: null, error: error.message, code: error.code };
+      }
+      return {
+        data: data as { id: string; email: string; full_name: string; role: string; phone: string | null },
+        error: null,
+      };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to update user profile') };
+    }
+  },
+
+  async invitePortalUser(input: {
+    role: 'student' | 'parent' | 'teacher';
+    email: string;
+    fullName?: string;
+    phone?: string | null;
+    studentId?: string;
+    studentIds?: string[];
+    teacherId?: string;
+    redirectTo?: string;
+  }): Promise<ServiceResult<InvitePortalUserResult>> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: 'Supabase credentials are not configured in .env' };
+    }
+
+    const email = (input.email || '').trim().toLowerCase();
+    if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
+      return { data: null, error: 'Please enter a valid email address.' };
+    }
+    if (!validateEgyptianMobilePhone(input.phone, { required: false }).valid) {
+      return {
+        data: null,
+        error: 'Please enter a valid Egyptian mobile number (010, 011, 012, or 015 — 11 digits).',
+      };
+    }
+
+    const isLocalDemoMode =
+      (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim() === 'edutrack-local-demo-anon-key';
+    if (isLocalDemoMode) {
+      return {
+        data: {
+          ok: false,
+          code: 'DEMO_MODE_UNSUPPORTED',
+          role: input.role,
+          email,
+          message:
+            'Sending email invitations requires real Supabase Auth. In demo mode, use Account Linking with existing demo accounts.',
+        },
+        error: null,
+      };
+    }
+
+    try {
+      const { data, error } = await supabase.functions.invoke('invite-portal-user', {
+        body: {
+          role: input.role,
+          email,
+          fullName: input.fullName?.trim(),
+          phone: input.phone?.trim() || null,
+          studentId: input.studentId,
+          studentIds: input.studentIds,
+          teacherId: input.teacherId,
+          redirectTo: input.redirectTo,
+        },
+      });
+
+      if (error) {
+        const context = (error as { context?: unknown }).context;
+        if (context && typeof (context as Response).json === 'function') {
+          try {
+            const errJson = (await (context as Response).json()) as InvitePortalUserResult;
+            if (errJson && typeof errJson.code === 'string') {
+              return { data: errJson, error: null };
+            }
+          } catch {
+            // Fall through to generic error
+          }
+        }
+        return { data: null, error: error.message || 'Failed to invoke invite-portal-user function.' };
+      }
+
+      if (!data || typeof data !== 'object') {
+        return { data: null, error: 'Unexpected response from invite-portal-user function.' };
+      }
+
+      return { data: data as InvitePortalUserResult, error: null };
+    } catch (err: unknown) {
+      return { data: null, error: getServiceErrorMessage(err, 'Failed to contact portal invitation service.') };
     }
   },
 };

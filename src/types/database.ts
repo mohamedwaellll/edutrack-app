@@ -1,3 +1,7 @@
+import type { RoomBoardType, StudentStatusReasonCategory } from '../constants/academicCatalog';
+
+export type { RoomBoardType, StudentStatusReasonCategory };
+
 export type UserRole = 'admin' | 'teacher' | 'student' | 'parent';
 
 export interface UserProfile {
@@ -18,10 +22,13 @@ export interface GroupClass {
   teacher_id?: string | null;
   teacher_name?: string;
   subject?: string | null; // e.g. "Science", "Mathematics"
+  room_id?: string | null;
   room?: string | null; // e.g. "Room 204"
   capacity: number;
   enrolled_count: number;
   schedule?: string | null;
+  is_archived?: boolean;
+  archived_at?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -40,6 +47,13 @@ export interface Teacher {
 
 export type StudentStatus = 'active' | 'suspended' | 'graduated';
 
+export interface StudentEnrolledGroupItem {
+  id: string;
+  name: string;
+  grade_level: string;
+  subject?: string | null;
+}
+
 export interface Student {
   id: string;
   user_id?: string | null;
@@ -47,11 +61,15 @@ export interface Student {
   student_code: string;
   group_id: string | null;
   class_name?: string; // resolved group name for display
+  enrolled_groups?: StudentEnrolledGroupItem[];
   grade_level: string;
   qr_code_hash: string;
   parent_name?: string | null;
   parent_phone?: string | null;
   status: StudentStatus;
+  status_reason_category?: StudentStatusReasonCategory | null;
+  status_reason?: string | null;
+  status_updated_at?: string | null;
   created_at: string;
 }
 
@@ -70,9 +88,21 @@ export interface CreateGroupInput {
   name: string;
   grade_level: string;
   subject?: string | null;
+  room_id?: string | null;
   room?: string | null;
   capacity?: number;
   teacher_id?: string | null;
+  schedule?: string | null;
+}
+
+export interface UpdateGroupInput {
+  id: string;
+  name: string;
+  grade_level: string;
+  subject?: string | null;
+  room_id?: string | null;
+  room?: string | null;
+  capacity: number;
   schedule?: string | null;
 }
 

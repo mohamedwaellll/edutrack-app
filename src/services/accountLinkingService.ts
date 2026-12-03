@@ -47,6 +47,7 @@ export interface ParentStudentLink {
   created_by?: string | null;
   parent_name?: string;
   parent_email?: string;
+  parent_phone?: string | null;
   student_name?: string;
   student_code?: string;
 }
@@ -66,7 +67,12 @@ function mapDatabaseError(error: { message?: string; details?: string; hint?: st
   if (msg.includes('must have role') || msg.includes('role')) {
     return { error: error.message || 'Role compatibility check failed', code: 'ROLE_MISMATCH' };
   }
-  if (msg.includes('already linked') || msg.includes('already exists') || msg.includes('duplicate')) {
+  if (
+    msg.includes('student_already_has_parent') ||
+    msg.includes('already linked') ||
+    msg.includes('already exists') ||
+    msg.includes('duplicate')
+  ) {
     return { error: error.message || 'Record is already linked', code: 'ALREADY_LINKED' };
   }
   if (msg.includes('conflict')) {
@@ -245,7 +251,7 @@ export const accountLinkingService = {
           student_id,
           created_at,
           created_by,
-          parent:profiles!parent_student_links_parent_id_fkey(full_name, email),
+          parent:profiles!parent_student_links_parent_id_fkey(full_name, email, phone),
           student:students!parent_student_links_student_id_fkey(full_name, student_code)
         `)
         .order('created_at', { ascending: false });
@@ -264,7 +270,17 @@ export const accountLinkingService = {
         return { data: null, error: mapped.error, code: mapped.code };
       }
 
-      const formatted: ParentStudentLink[] = (data || []).map((row: any) => ({
+      interface ParentStudentLinkRow {
+        id: string;
+        parent_id: string;
+        student_id: string;
+        created_at: string;
+        created_by?: string | null;
+        parent?: { full_name?: string; email?: string; phone?: string | null } | null;
+        student?: { full_name?: string; student_code?: string } | null;
+      }
+
+      const formatted: ParentStudentLink[] = ((data || []) as ParentStudentLinkRow[]).map((row) => ({
         id: row.id,
         parent_id: row.parent_id,
         student_id: row.student_id,
@@ -272,6 +288,7 @@ export const accountLinkingService = {
         created_by: row.created_by,
         parent_name: row.parent?.full_name,
         parent_email: row.parent?.email,
+        parent_phone: row.parent?.phone ?? null,
         student_name: row.student?.full_name,
         student_code: row.student?.student_code,
       }));

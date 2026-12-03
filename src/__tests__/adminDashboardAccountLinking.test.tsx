@@ -9,7 +9,7 @@ import { accountLinkingService } from '../services/accountLinkingService';
 import { Teacher, Student, UserProfile } from '../types/database';
 import { ParentStudentLink } from '../services/accountLinkingService';
 
-vi.mock('../contexts/AuthContext', () => ({
+vi.mock('../contexts/authState', () => ({
   useAuth: () => ({
     user: { id: 'admin-0000-0000-0000-000000000001', email: 'admin@edutrack.com' },
     profile: {
@@ -28,10 +28,12 @@ vi.mock('../components/AttendanceQRScanner', () => ({
 }));
 
 vi.mock('recharts', async () => {
-  const actual: any = await vi.importActual('recharts');
+  const actual = await vi.importActual<typeof import('recharts')>('recharts');
   return {
     ...actual,
-    ResponsiveContainer: ({ children }: any) => <div style={{ width: 400, height: 200 }}>{children}</div>,
+    ResponsiveContainer: ({ children }: { children?: React.ReactNode }) => (
+      <div style={{ width: 400, height: 200 }}>{children}</div>
+    ),
   };
 });
 
@@ -44,6 +46,8 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
   const student2Id = '22222222-2222-4222-8222-222222222222';
   const studentUser1Id = 'bbbb1111-1111-4111-8111-111111111111';
   const studentUser2Id = 'bbbb2222-2222-4222-8222-222222222222';
+  const selfSignupStudentId = 'bbbb3333-3333-4333-8333-333333333333';
+  const group1Id = 'cccc1111-1111-4111-8111-111111111111';
 
   const parent1Id = '33331111-1111-4111-8111-111111111111';
   const parent2Id = '33332222-2222-4222-8222-222222222222';
@@ -149,17 +153,6 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
       parent_email: 'hassan.father@parent.edu',
       student_name: 'Omar Hassan',
       student_code: 'ET-1001',
-    },
-    // Student 2 already has another parent link (tests N:1 multiple parents per student)
-    {
-      id: 'link-2',
-      parent_id: parent2Id,
-      student_id: student2Id,
-      created_at: '2026-11-06T00:00:00Z',
-      parent_name: 'Nadia Samir',
-      parent_email: 'nadia.mother@parent.edu',
-      student_name: 'Omar Hassan',
-      student_code: 'ET-2002',
     },
   ];
 
@@ -338,14 +331,14 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
     });
   });
 
-  it('3. Parents & Children workflow: manages multiple children per parent and multiple parents per student, and confirms removal with both parties', async () => {
+  it('3. Parents & Children workflow: allows multiple children per parent (1:N), blocks linking a student to a second parent until unlinked, and confirms removal', async () => {
     const linkParentSpy = vi.spyOn(accountLinkingService, 'linkParentStudent').mockImplementation(async (pId, sId) => {
       const s = currentStudents.find((item) => item.id === sId)!;
       const p = parentProfiles.find((item) => item.id === pId)!;
       currentLinks = [
         ...currentLinks,
         {
-          id: 'link-new',
+          id: `link-${pId.slice(0, 4)}-${sId.slice(0, 4)}`,
           parent_id: pId,
           student_id: sId,
           created_at: new Date().toISOString(),
@@ -380,7 +373,7 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
       expect(screen.getByText('ET-1001')).toBeDefined();
     });
 
-    // Student 2 (ET-2002) is already linked to Nadia (parent2Id), yet still selectable for Hassan (N:1 support)
+    // Unlinked Student 2 (ET-2002) is selectable for Hassan (1:N multiple children per parent works)
     const childSelect = screen.getByLabelText(/Select Student \(Explicit Code & UUID\)/i) as HTMLSelectElement;
     fireEvent.change(childSelect, { target: { value: student2Id } });
     fireEvent.click(screen.getByRole('button', { name: /Link Child/i }));
@@ -389,11 +382,25 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
       expect(linkParentSpy).toHaveBeenCalledWith(parent1Id, student2Id);
       expect(screen.getByText('2 linked student(s)')).toBeDefined();
       expect(screen.getByText('ET-2002')).toBeDefined();
+      expect((screen.getByLabelText(/Filter Students by Name or Code/i) as HTMLInputElement).disabled).toBe(false);
     });
 
-    // Remove link for ET-1001 -> two-sided confirmation shows Parent + Child
+    // Switch to Parent 2 (Nadia Samir): neither ET-1001 nor ET-2002 is selectable because both belong to Hassan
+    fireEvent.change(screen.getByLabelText(/Select Parent Account/i), { target: { value: parent2Id } });
+    const p2ChildSelect = screen.getByLabelText(/Select Student \(Explicit Code & UUID\)/i) as HTMLSelectElement;
+    expect(Array.from(p2ChildSelect.options).map((o) => o.value)).toEqual(['']);
+
+    // Searching for ET-1001 surfaces explicit notice naming current parent Hassan Ali
+    const childSearch = screen.getByLabelText(/Filter Students by Name or Code/i) as HTMLInputElement;
+    fireEvent.change(childSearch, { target: { value: 'ET-1001' } });
+    const conflictHint = screen.getByTestId('student-already-linked-other-parent-hint');
+    expect(conflictHint.textContent).toContain('Hassan Ali');
+    fireEvent.change(childSearch, { target: { value: '' } });
+
+    // Switch back to Parent 1 and remove link for ET-1001 (index 0) -> two-sided confirmation shows Parent + Child
+    fireEvent.change(screen.getByLabelText(/Select Parent Account/i), { target: { value: parent1Id } });
     const removeButtons = screen.getAllByRole('button', { name: /Remove Link/i });
-    fireEvent.click(removeButtons[removeButtons.length - 1]); // remove one link
+    fireEvent.click(removeButtons[0]);
 
     const modal = screen.getByText('Confirm Account Unlink').closest('div.bg-white') as HTMLElement;
     expect(within(modal).getByText('Hassan Ali')).toBeDefined();
@@ -402,8 +409,22 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
     fireEvent.click(within(modal).getByRole('button', { name: /Confirm Unlink/i }));
 
     await waitFor(() => {
-      expect(unlinkParentSpy).toHaveBeenCalled();
+      expect(unlinkParentSpy).toHaveBeenCalledWith(parent1Id, student1Id);
       expect(screen.getByText('1 linked student(s)')).toBeDefined();
+      expect((screen.getByLabelText(/Select Parent Account/i) as HTMLSelectElement).disabled).toBe(false);
+    });
+
+    // Now switch back to Parent 2 (Nadia Samir) -> ET-1001 is unlinked and can be linked cleanly!
+    fireEvent.change(screen.getByLabelText(/Select Parent Account/i), { target: { value: parent2Id } });
+    const p2ChildSelectAfterUnlink = screen.getByLabelText(/Select Student \(Explicit Code & UUID\)/i) as HTMLSelectElement;
+    expect(Array.from(p2ChildSelectAfterUnlink.options).map((o) => o.value)).toEqual(['', student1Id]);
+    fireEvent.change(p2ChildSelectAfterUnlink, { target: { value: student1Id } });
+    fireEvent.click(screen.getByRole('button', { name: /Link Child/i }));
+
+    await waitFor(() => {
+      expect(linkParentSpy).toHaveBeenCalledWith(parent2Id, student1Id);
+      expect(screen.getByText('1 linked student(s)')).toBeDefined();
+      expect(screen.getByText('ET-1001')).toBeDefined();
     });
   });
 
@@ -449,12 +470,13 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
   });
 
   it('5. Double-click guard prevents duplicate RPC submissions while request is in flight', async () => {
-    let resolveRpc!: (val: any) => void;
-    const pendingPromise = new Promise((resolve) => {
+    type LinkResult = Awaited<ReturnType<typeof accountLinkingService.linkTeacherAccount>>;
+    let resolveRpc!: (val: LinkResult) => void;
+    const pendingPromise = new Promise<LinkResult>((resolve) => {
       resolveRpc = resolve;
     });
 
-    const linkSpy = vi.spyOn(accountLinkingService, 'linkTeacherAccount').mockReturnValue(pendingPromise as any);
+    const linkSpy = vi.spyOn(accountLinkingService, 'linkTeacherAccount').mockReturnValue(pendingPromise);
 
     await openAccountLinkingFromSidebar();
 
@@ -647,7 +669,7 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
 
     // Select Parent 1 and Child Student 2
     fireEvent.change(parentSelect, { target: { value: parent1Id } });
-    const childFilter = screen.getByLabelText(/Filter Students by Name or Code/i) as HTMLInputElement;
+    screen.getByLabelText(/Filter Students by Name or Code/i);
     const childSelect = screen.getByLabelText(/Select Student \(Explicit Code & UUID\)/i) as HTMLSelectElement;
     fireEvent.change(childSelect, { target: { value: student2Id } });
     expect(childSelect.value).toBe(student2Id);
@@ -725,5 +747,304 @@ describe('AdminDashboard Account Linking Workflows (Stage B.2 Component Tests)',
       expect(screen.queryByText('Required parent linking data failed to load')).toBeNull();
     });
     expect(linkTeacherSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('11. Surfaces unlinked self-registered student accounts and supports quick Create Student Record & link', async () => {
+    const signupProfile: UserProfile = {
+      id: selfSignupStudentId,
+      email: 'tonystark007108@gmail.com',
+      full_name: 'kareem essam',
+      phone: '01015201535',
+      role: 'student',
+      created_at: '2026-11-29T07:57:00Z',
+    };
+
+    currentStudents = currentStudents.map((s) =>
+      s.id === student2Id ? { ...s, user_id: studentUser2Id } : s
+    );
+
+    vi.spyOn(adminService, 'getClasses').mockResolvedValue({
+      data: [
+        {
+          id: group1Id,
+          name: 'Physics QA Group',
+          grade_level: 'Secondary 1',
+          subject: 'Physics',
+          room: 'QA Lab 1',
+          capacity: 30,
+          enrolled_count: 1,
+          teacher_id: teacher1Id,
+          teacher_name: 'Dr. Tarek Mansour',
+          created_at: '2026-11-01T00:00:00Z',
+        },
+      ],
+      error: null,
+    });
+
+    vi.spyOn(accountLinkingService, 'getProfilesByRole').mockImplementation(async (role) => {
+      if (role === 'teacher') return { data: teacherProfiles, error: null };
+      if (role === 'student') return { data: [...studentProfiles, signupProfile], error: null };
+      if (role === 'parent') return { data: parentProfiles, error: null };
+      return { data: [], error: null };
+    });
+
+    const newStudentId = '22223333-3333-4333-8333-333333333333';
+    const addStudentSpy = vi.spyOn(adminService, 'addStudent').mockImplementation(async (input) => {
+      const created: Student = {
+        id: newStudentId,
+        user_id: null,
+        full_name: input.full_name,
+        student_code: input.student_code || 'ET-7788',
+        group_id: input.group_id,
+        class_name: 'Physics QA Group',
+        grade_level: input.grade_level,
+        parent_phone: input.parent_phone || null,
+        qr_code_hash: 'QR-7788',
+        status: 'active',
+        created_at: '2026-11-29T08:00:00Z',
+      };
+      currentStudents = [...currentStudents, created];
+      return { data: created, error: null };
+    });
+
+    const linkStudentSpy = vi
+      .spyOn(accountLinkingService, 'linkStudentAccount')
+      .mockImplementation(async (sId, uId) => {
+        currentStudents = currentStudents.map((s) => (s.id === sId ? { ...s, user_id: uId } : s));
+        return { data: { success: true, student_id: sId, user_id: uId }, error: null };
+      });
+
+    await openAccountLinkingFromSidebar();
+    expect(screen.queryByTestId('unlinked-student-accounts-section')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Students \(2\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('unlinked-student-accounts-section')).toBeDefined();
+      expect(screen.getByTestId(`unlinked-student-profile-${selfSignupStudentId}`)).toBeDefined();
+    });
+    expect(screen.getByText('kareem essam')).toBeDefined();
+    expect(screen.getByText('tonystark007108@gmail.com')).toBeDefined();
+
+    fireEvent.click(screen.getByTestId(`enroll-link-student-btn-${selfSignupStudentId}`));
+    const modal = await screen.findByTestId('enroll-link-student-modal');
+    expect((within(modal).getByLabelText(/Full Name/i) as HTMLInputElement).value).toBe('kareem essam');
+    expect((within(modal).getByLabelText(/Phone/i) as HTMLInputElement).value).toBe('01015201535');
+
+    fireEvent.click(within(modal).getByTestId('confirm-enroll-link-submit'));
+
+    await waitFor(() => {
+      expect(addStudentSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          full_name: 'kareem essam',
+          group_id: group1Id,
+          grade_level: 'Secondary 1',
+          parent_phone: '01015201535',
+        })
+      );
+      expect(linkStudentSpy).toHaveBeenCalledWith(newStudentId, selfSignupStudentId);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('unlinked-student-accounts-section')).toBeNull();
+      expect(screen.getByText(`UUID: ${selfSignupStudentId}`)).toBeDefined();
+    });
+  });
+
+  it('12. Displays linked parent names and fallback phone in Enrolled Students table immediately after linking', async () => {
+    const kareemStudentId = '22224444-4444-4444-8444-444444444444';
+    const kareemStudent: Student = {
+      id: kareemStudentId,
+      user_id: selfSignupStudentId,
+      full_name: 'kareem essam',
+      student_code: 'ET-1706',
+      group_id: 'group-1',
+      class_name: 'Physics QA Group',
+      grade_level: 'Grade 10',
+      parent_name: null,
+      parent_phone: null,
+      qr_code_hash: 'QR-1706',
+      status: 'active',
+      created_at: '2026-11-29T08:00:00Z',
+    };
+
+    currentStudents = [kareemStudent];
+    currentLinks = [
+      {
+        id: 'link-kareem-1',
+        parent_id: parent1Id,
+        student_id: kareemStudentId,
+        created_at: '2026-11-29T08:05:00Z',
+        parent_name: 'essam mohamed',
+        parent_email: 'pizzasteve00710@gmail.com',
+        parent_phone: '01015201535',
+        student_name: 'kareem essam',
+        student_code: 'ET-1706',
+      },
+    ];
+
+    vi.spyOn(accountLinkingService, 'unlinkParentStudent').mockImplementation(async (pId, sId) => {
+      currentLinks = currentLinks.filter((l) => !(l.parent_id === pId && l.student_id === sId));
+      return { data: { success: true, parent_id: pId, student_id: sId }, error: null };
+    });
+
+    vi.spyOn(accountLinkingService, 'linkParentStudent').mockImplementation(async (pId, sId) => {
+      const p = parentProfiles.find((item) => item.id === pId)!;
+      const newLink: ParentStudentLink = {
+        id: 'link-kareem-2',
+        parent_id: pId,
+        student_id: sId,
+        created_at: '2026-11-29T08:10:00Z',
+        parent_name: p.full_name,
+        parent_email: p.email,
+        parent_phone: null,
+        student_name: 'kareem essam',
+        student_code: 'ET-1706',
+      };
+      currentLinks = [...currentLinks, newLink];
+      return { data: { success: true, link_id: 'link-kareem-2', parent_id: pId, student_id: sId }, error: null };
+    });
+
+    render(<AdminDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Students$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`student-parent-name-${kareemStudentId}`).textContent).toBe('essam mohamed');
+    });
+    expect(screen.getByText('01015201535')).toBeDefined();
+
+    // Unlink essam mohamed first, then link Nadia Samir -> single parent updates immediately without page reload
+    fireEvent.click(screen.getByRole('button', { name: /Account Linking/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Parents & Children/i }));
+    fireEvent.change(screen.getByLabelText(/Select Parent Account/i), { target: { value: parent1Id } });
+    fireEvent.click(await screen.findByRole('button', { name: /Remove Link/i }));
+    const unlinkModal = screen.getByText('Confirm Account Unlink').closest('div.bg-white') as HTMLElement;
+    fireEvent.click(within(unlinkModal).getByRole('button', { name: /Confirm Unlink/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('0 linked student(s)')).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Select Parent Account/i), { target: { value: parent2Id } });
+    fireEvent.change(screen.getByLabelText(/Select Student \(Explicit Code & UUID\)/i), {
+      target: { value: kareemStudentId },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Link Child/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('1 linked student(s)')).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Students$/i }));
+    await waitFor(() => {
+      const cellText = screen.getByTestId(`student-parent-name-${kareemStudentId}`).textContent || '';
+      expect(cellText).toBe('Nadia Samir');
+    });
+  });
+
+  it('13. Suggests phone-matched unlinked students for a selected parent without auto-linking until admin confirms individually', async () => {
+    const essamParentId = parent1Id;
+    const sibling1Id = '22225555-5555-4555-8555-555555555551';
+    const sibling2Id = '22225555-5555-4555-8555-555555555552';
+
+    const phoneMatchedParent: UserProfile = {
+      id: essamParentId,
+      email: 'pizzasteve00710@gmail.com',
+      full_name: 'essam mohamed',
+      phone: '+20 101 520 1535',
+      role: 'parent',
+      created_at: '2026-11-29T07:50:00Z',
+    };
+
+    currentStudents = [
+      {
+        id: sibling1Id,
+        user_id: null,
+        full_name: 'kareem essam',
+        student_code: 'ET-1706',
+        group_id: 'group-1',
+        class_name: 'Physics QA Group',
+        grade_level: 'Secondary 1',
+        parent_phone: '01015201535',
+        qr_code_hash: 'QR-1706',
+        status: 'active',
+        created_at: '2026-11-29T08:00:00Z',
+      },
+      {
+        id: sibling2Id,
+        user_id: null,
+        full_name: 'marwan essam',
+        student_code: 'ET-1707',
+        group_id: 'group-2',
+        class_name: 'Chemistry Prep Group',
+        grade_level: 'Preparatory 3',
+        parent_phone: '٠١٠١٥٢٠١٥٣٥',
+        qr_code_hash: 'QR-1707',
+        status: 'active',
+        created_at: '2026-11-29T08:05:00Z',
+      },
+    ];
+    currentLinks = [];
+
+    vi.spyOn(accountLinkingService, 'getProfilesByRole').mockImplementation(async (role) => {
+      if (role === 'teacher') return { data: teacherProfiles, error: null };
+      if (role === 'student') return { data: studentProfiles, error: null };
+      if (role === 'parent') return { data: [phoneMatchedParent, parentProfiles[1]], error: null };
+      return { data: [], error: null };
+    });
+
+    const linkParentSpy = vi
+      .spyOn(accountLinkingService, 'linkParentStudent')
+      .mockImplementation(async (pId, sId) => {
+        const s = currentStudents.find((st) => st.id === sId)!;
+        const createdLink: ParentStudentLink = {
+          id: `link-${sId}`,
+          parent_id: pId,
+          student_id: sId,
+          created_at: '2026-11-30T10:00:00Z',
+          parent_name: phoneMatchedParent.full_name,
+          parent_email: phoneMatchedParent.email,
+          parent_phone: phoneMatchedParent.phone,
+          student_name: s.full_name,
+          student_code: s.student_code,
+        };
+        currentLinks = [...currentLinks, createdLink];
+        return { data: { success: true, link_id: createdLink.id, parent_id: pId, student_id: sId }, error: null };
+      });
+
+    await openAccountLinkingFromSidebar();
+    fireEvent.click(screen.getByRole('button', { name: /Parents & Children/i }));
+
+    fireEvent.change(screen.getByLabelText(/Select Parent Account/i), {
+      target: { value: essamParentId },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('parent-phone-matches-section')).toBeDefined();
+    });
+
+    const suggestionsCard = screen.getByTestId('parent-phone-matches-section');
+    expect(within(suggestionsCard).getByText('kareem essam')).toBeDefined();
+    expect(within(suggestionsCard).getByText('ET-1706')).toBeDefined();
+    expect(within(suggestionsCard).getByText(/Physics QA Group/)).toBeDefined();
+    expect(within(suggestionsCard).getByText('marwan essam')).toBeDefined();
+    expect(within(suggestionsCard).getByText('ET-1707')).toBeDefined();
+    expect(within(suggestionsCard).getByText(/Chemistry Prep Group/)).toBeDefined();
+
+    // Must NEVER auto-link on parent selection
+    expect(linkParentSpy).not.toHaveBeenCalled();
+
+    // Admin confirms only the first sibling individually
+    fireEvent.click(screen.getByTestId(`confirm-phone-match-link-${sibling1Id}`));
+
+    await waitFor(() => {
+      expect(linkParentSpy).toHaveBeenCalledTimes(1);
+      expect(linkParentSpy).toHaveBeenCalledWith(essamParentId, sibling1Id);
+    });
+
+    // Confirmed child moves to linked table while second sibling remains pending confirmation
+    await waitFor(() => {
+      expect(screen.queryByTestId(`confirm-phone-match-link-${sibling1Id}`)).toBeNull();
+      expect(screen.getByTestId(`confirm-phone-match-link-${sibling2Id}`)).toBeDefined();
+    });
   });
 });

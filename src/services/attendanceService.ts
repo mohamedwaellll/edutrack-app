@@ -12,11 +12,12 @@ export interface AttendanceRosterItem {
   status: AttendanceStatus | 'Not marked';
   check_in_time: string | null;
   date: string;
+  is_makeup?: boolean;
 }
 
 export interface QRAttendanceResult {
   success: boolean;
-  code: 'RECORDED' | 'ALREADY_RECORDED' | 'CONFLICT_EXISTS' | 'INVALID_TOKEN' | 'INACTIVE_STUDENT' | 'GROUP_MISMATCH' | 'STUDENT_UNASSIGNED' | 'GROUP_REQUIRED' | 'HISTORICAL_GROUP_MISMATCH' | 'EMPTY_TOKEN' | 'ERROR';
+  code: 'RECORDED' | 'ALREADY_RECORDED' | 'CONFLICT_EXISTS' | 'INVALID_TOKEN' | 'INACTIVE_STUDENT' | 'GROUP_MISMATCH' | 'STUDENT_UNASSIGNED' | 'GROUP_REQUIRED' | 'GROUP_ARCHIVED' | 'GROUP_NOT_FOUND' | 'HISTORICAL_GROUP_MISMATCH' | 'SESSION_WINDOW_CLOSED' | 'EMPTY_TOKEN' | 'ERROR';
   message: string;
   attendance?: AttendanceRecord;
 }
@@ -77,15 +78,85 @@ export const attendanceService = {
     }
 
     try {
-      // 1. Fetch all active students assigned to this group
-      const { data: students, error: studentsErr } = await supabase
+      // 1. Fetch all active students assigned to this group (primary + Batch 6B secondary enrollments)
+      const { data: primaryStudents, error: studentsErr } = await supabase
         .from('students')
-        .select('id, full_name, student_code, group_id, groups(name)')
+        .select('id, full_name, student_code, group_id, groups!students_group_id_fkey(name)')
         .eq('group_id', groupId)
         .order('full_name', { ascending: true });
 
+      let students = primaryStudents;
+      if (!studentsErr && Array.isArray(primaryStudents)) {
+        try {
+          const enrollRes = await supabase
+            .from('student_group_enrollments')
+            .select('student_id')
+            .eq('group_id', groupId);
+          if (!enrollRes?.error && Array.isArray(enrollRes?.data) && enrollRes.data.length > 0) {
+            const primaryIds = new Set(primaryStudents.map((s) => s.id));
+            const extraIds = enrollRes.data
+              .map((row: { student_id?: string }) => row.student_id)
+              .filter(
+                (id): id is string =>
+                  typeof id === 'string' && id.length > 0 && !primaryIds.has(id)
+              );
+            if (extraIds.length > 0) {
+              const extraRes = await supabase
+                .from('students')
+                .select('id, full_name, student_code, group_id, groups!students_group_id_fkey(name)')
+                .in('id', extraIds)
+                .order('full_name', { ascending: true });
+              if (!extraRes?.error && Array.isArray(extraRes?.data)) {
+                students = [...primaryStudents, ...extraRes.data].sort((a, b) =>
+                  a.full_name.localeCompare(b.full_name)
+                );
+              }
+            }
+          }
+        } catch {
+          // Legacy mocks or pre-multi-group schemas fall back cleanly to primary group_id rows.
+        }
+      }
+
       if (studentsErr) {
         return { data: null, error: `Failed to load students: ${studentsErr.message}`, code: studentsErr.code };
+      }
+
+      const makeupStudentIds = new Set<string>();
+      if (Array.isArray(students)) {
+        try {
+          const makeupRes = await supabase.rpc('get_group_makeup_students_for_date', {
+            p_group_id: groupId,
+            p_date: date,
+          });
+          if (!makeupRes?.error && Array.isArray(makeupRes?.data)) {
+            const seenIds = new Set(students.map((s) => s.id));
+            const makeupExtras: typeof students = [];
+            for (const rawItem of makeupRes.data as Array<{
+              id?: string;
+              full_name?: string;
+              student_code?: string;
+              group_id?: string;
+            }>) {
+              if (rawItem?.id && !seenIds.has(rawItem.id)) {
+                seenIds.add(rawItem.id);
+                makeupStudentIds.add(rawItem.id);
+                makeupExtras.push({
+                  id: rawItem.id,
+                  full_name: rawItem.full_name || '',
+                  student_code: rawItem.student_code || '',
+                  group_id: groupId,
+                  groups: [],
+                });
+              }
+            }
+            if (makeupExtras.length > 0) {
+              students = [...students, ...makeupExtras];
+            }
+          }
+        } catch {
+          // Legacy unit-test mocks without makeup RPC ignore cleanly.
+        }
       }
 
       if (!students || students.length === 0) {
@@ -94,25 +165,46 @@ export const attendanceService = {
 
       // 2. Fetch existing attendance records for these students on the given date
       const studentIds = students.map((s) => s.id);
-      const { data: attendanceLogs, error: attendanceErr } = await supabase
+      const { data: rawAttendanceLogs, error: attendanceErr } = await supabase
         .from('attendance')
         .select('*')
         .in('student_id', studentIds)
         .eq('date', date);
+      const attendanceLogs = (rawAttendanceLogs || []).filter(
+        (log) => !log.group_id || log.group_id === groupId
+      );
 
       if (attendanceErr) {
         return { data: null, error: `Failed to load attendance records: ${attendanceErr.message}`, code: attendanceErr.code };
       }
 
-      const logMap = new Map<string, any>();
-      (attendanceLogs || []).forEach((item: any) => {
+      interface AttendanceLogRow {
+        id: string;
+        student_id: string;
+        status: AttendanceStatus;
+        check_in_time: string | null;
+        date: string;
+      }
+
+      interface RosterStudentRow {
+        id: string;
+        full_name: string;
+        student_code: string;
+        group_id: string;
+        groups?: { name?: string | null } | Array<{ name?: string | null }> | null;
+      }
+
+      const logMap = new Map<string, AttendanceLogRow>();
+      ((attendanceLogs || []) as AttendanceLogRow[]).forEach((item) => {
         logMap.set(item.student_id, item);
       });
 
       // 3. Merge: students without an entry are explicitly marked 'Not marked'
-      const roster: AttendanceRosterItem[] = students.map((s: any) => {
+      const roster: AttendanceRosterItem[] = (students as RosterStudentRow[]).map((s) => {
         const record = logMap.get(s.id);
-        const groupName = s.groups?.name || 'Class';
+        const groupName =
+          (Array.isArray(s.groups) ? s.groups[0]?.name : s.groups?.name) || 'Class';
+        const isMakeup = makeupStudentIds.has(s.id);
 
         if (record) {
           return {
@@ -122,9 +214,10 @@ export const attendanceService = {
             group_id: s.group_id,
             group_name: groupName,
             attendance_id: record.id,
-            status: record.status as AttendanceStatus,
+            status: record.status,
             check_in_time: record.check_in_time || null,
             date: record.date,
+            is_makeup: isMakeup,
           };
         }
 
@@ -138,12 +231,16 @@ export const attendanceService = {
           status: 'Not marked',
           check_in_time: null,
           date,
+          is_makeup: isMakeup,
         };
       });
 
       return { data: roster, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to fetch group roster attendance' };
+    } catch (err: unknown) {
+      return {
+        data: null,
+        error: err instanceof Error && err.message ? err.message : 'Failed to fetch group roster attendance',
+      };
     }
   },
 
@@ -186,18 +283,52 @@ export const attendanceService = {
         return { data: null, error: 'Student does not exist or could not be loaded' };
       }
 
-      if (student.group_id !== input.group_id) {
+      let belongsToGroup = student.group_id === input.group_id;
+      if (!belongsToGroup) {
+        try {
+          const enrollRes = await supabase
+            .from('student_group_enrollments')
+            .select('student_id')
+            .eq('student_id', input.student_id)
+            .eq('group_id', input.group_id)
+            .maybeSingle();
+          if (!enrollRes?.error && enrollRes?.data) {
+            belongsToGroup = true;
+          }
+        } catch {
+          // Legacy unit-test mocks without student_group_enrollments fall back to primary group_id check.
+        }
+      }
+
+      if (!belongsToGroup) {
+        try {
+          const makeupRes = await supabase.rpc('get_group_makeup_students_for_date', {
+            p_group_id: input.group_id,
+            p_date: input.date,
+          });
+          if (!makeupRes?.error && Array.isArray(makeupRes?.data)) {
+            belongsToGroup = (makeupRes.data as Array<{ id?: string }>).some(
+              (item) => item?.id === input.student_id
+            );
+          }
+        } catch {
+          // Legacy unit-test mocks without makeup RPC ignore cleanly.
+        }
+      }
+
+      if (!belongsToGroup) {
         return {
           data: null,
           error: `Student does not belong to the selected group (assigned to: ${student.group_id})`,
         };
       }
 
-      // 2. Check for conflicts with existing records under a different group
+      // 2. Look up existing attendance record scoped to (student_id, group_id, date)
       const { data: existing, error: existingErr } = await supabase
         .from('attendance')
         .select('id, group_id, status, check_in_time, date')
         .eq('student_id', input.student_id)
+        .eq('group_id', input.group_id)
         .eq('date', input.date)
         .maybeSingle();
 
@@ -205,12 +336,7 @@ export const attendanceService = {
         return { data: null, error: `Error checking existing attendance: ${existingErr.message}` };
       }
 
-      if (existing && existing.group_id && existing.group_id !== input.group_id) {
-        return {
-          data: null,
-          error: `Conflict: Student already has attendance on ${input.date} recorded under a different group.`,
-        };
-      }
+      // Same student may attend multiple enrolled groups on the same date without conflict.
 
       // 3. Determine check_in_time with strict Africa/Cairo rules:
       // - Absent/Excused always have NULL check_in_time
@@ -247,10 +373,10 @@ export const attendanceService = {
         scan_method: 'manual',
       };
 
-      // 4. Upsert using unique constraint (student_id, date)
+      // 4. Upsert using unique constraint (student_id, group_id, date)
       const { data, error } = await supabase
         .from('attendance')
-        .upsert(payload, { onConflict: 'student_id,date' })
+        .upsert(payload, { onConflict: 'student_id,group_id,date' })
         .select('*, students(full_name), groups(name)')
         .single();
 
@@ -283,8 +409,11 @@ export const attendanceService = {
       };
 
       return { data: formatted, error: null };
-    } catch (err: any) {
-      return { data: null, error: err.message || 'Failed to save attendance record' };
+    } catch (err: unknown) {
+      return {
+        data: null,
+        error: err instanceof Error && err.message ? err.message : 'Failed to save attendance record',
+      };
     }
   },
 
@@ -343,10 +472,10 @@ export const attendanceService = {
         data: data as QRAttendanceResult,
         error: null,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         data: null,
-        error: err.message || 'Failed to record QR attendance',
+        error: err instanceof Error && err.message ? err.message : 'Failed to record QR attendance',
       };
     }
   },
