@@ -257,6 +257,16 @@ export function validateParentNotesList(rawNotes: unknown): ServiceResult<Parent
   return { data: items, error: null };
 }
 
+export interface AssignmentMcqQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  correct_option?: number;
+  points: number;
+}
+
+export type AssignmentMcqAnswers = Record<string, number>;
+
 export interface AssignmentGradeSummary {
   id: string;
   score: number;
@@ -272,6 +282,55 @@ export interface AssignmentSubmissionItem {
   submitted_at: string;
   updated_at: string;
   attachment?: AssignmentAttachment | null;
+  mcq_answers?: AssignmentMcqAnswers | null;
+  is_auto_graded?: boolean;
+}
+
+export function parseAssignmentMcqQuestions(raw: unknown): AssignmentMcqQuestion[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const parsed: AssignmentMcqQuestion[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') return null;
+    const q = entry as Record<string, unknown>;
+    const prompt = typeof q.prompt === 'string' ? q.prompt.trim() : '';
+    const id = isNonEmptyString(q.id) ? q.id.trim() : `q${i + 1}`;
+    if (!prompt || !Array.isArray(q.options) || q.options.length < 2) return null;
+    const options: string[] = [];
+    for (const opt of q.options) {
+      if (typeof opt !== 'string' || !opt.trim()) return null;
+      options.push(opt.trim());
+    }
+    const rawCorrect = parseFiniteNumeric(q.correct_option);
+    const correctOption =
+      rawCorrect !== null && Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect < options.length
+        ? rawCorrect
+        : undefined;
+    const rawPoints = parseFiniteNumeric(q.points);
+    const points = rawPoints !== null && rawPoints > 0 ? rawPoints : 1;
+    parsed.push({
+      id,
+      prompt,
+      options,
+      ...(correctOption !== undefined ? { correct_option: correctOption } : {}),
+      points,
+    });
+  }
+  return parsed;
+}
+
+export function parseAssignmentMcqAnswers(raw: unknown): AssignmentMcqAnswers | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length === 0) return null;
+  const result: AssignmentMcqAnswers = {};
+  for (const [k, v] of entries) {
+    const num = parseFiniteNumeric(v);
+    if (k.trim() && num !== null && Number.isInteger(num) && num >= 0) {
+      result[k.trim()] = num;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : null;
 }
 
 export interface AssignmentAttachment {
@@ -313,6 +372,7 @@ export interface AssignmentItem {
   created_at: string;
   assignment_version?: number;
   is_past_due?: boolean;
+  mcq_questions?: AssignmentMcqQuestion[] | null;
   attachment?: AssignmentAttachment | null;
   submission?: AssignmentSubmissionItem | null;
   grade?: AssignmentGradeSummary | null;
@@ -328,6 +388,8 @@ export interface TeacherAssignmentSubmission {
   submitted_at: string;
   updated_at: string;
   attachment?: AssignmentAttachment | null;
+  mcq_answers?: AssignmentMcqAnswers | null;
+  is_auto_graded?: boolean;
   grade?: AssignmentGradeSummary | null;
 }
 
@@ -385,11 +447,12 @@ export function validateAssignmentsList(rawAssignments: unknown): ServiceResult<
       if (sub.attachment !== undefined && sub.attachment !== null && !subAttachment) {
         return { data: null, error: 'Incomplete submission attachment in database response.' };
       }
+      const subMcqAnswers = parseAssignmentMcqAnswers(sub.mcq_answers);
       const hasAnswerText = isNonEmptyString(sub.answer_text);
       if (
         !isNonEmptyString(sub.id) ||
         (sub.answer_text !== null && sub.answer_text !== undefined && typeof sub.answer_text !== 'string') ||
-        (!hasAnswerText && !subAttachment) ||
+        (!hasAnswerText && !subAttachment && !subMcqAnswers) ||
         !isNonEmptyString(sub.submitted_at) ||
         !isNonEmptyString(sub.updated_at)
       ) {
@@ -401,6 +464,8 @@ export function validateAssignmentsList(rawAssignments: unknown): ServiceResult<
         submitted_at: sub.submitted_at,
         updated_at: sub.updated_at,
         attachment: subAttachment,
+        mcq_answers: subMcqAnswers,
+        is_auto_graded: sub.is_auto_graded === true,
       };
     }
 
@@ -410,6 +475,7 @@ export function validateAssignmentsList(rawAssignments: unknown): ServiceResult<
     }
 
     const rawAssignmentVersion = parseFiniteNumeric(record.assignment_version);
+    const mcqQuestions = parseAssignmentMcqQuestions(record.mcq_questions);
 
     items.push({
       id: record.id,
@@ -425,6 +491,7 @@ export function validateAssignmentsList(rawAssignments: unknown): ServiceResult<
           ? Math.trunc(rawAssignmentVersion)
           : 1,
       is_past_due: typeof record.is_past_due === 'boolean' ? record.is_past_due : undefined,
+      mcq_questions: mcqQuestions,
       attachment,
       submission,
       grade: parseAssignmentGradeSummary(record.grade),
@@ -451,6 +518,7 @@ export function validateTeacherAssignmentSubmissions(
     if (record.attachment !== undefined && record.attachment !== null && !subAttachment) {
       return { data: null, error: 'Incomplete submission attachment in database response.' };
     }
+    const subMcqAnswers = parseAssignmentMcqAnswers(record.mcq_answers);
     const hasAnswerText = isNonEmptyString(record.answer_text);
     if (
       !isNonEmptyString(record.id) ||
@@ -459,7 +527,7 @@ export function validateTeacherAssignmentSubmissions(
       !isNonEmptyString(record.student_name) ||
       !isNonEmptyString(record.student_code) ||
       (record.answer_text !== null && record.answer_text !== undefined && typeof record.answer_text !== 'string') ||
-      (!hasAnswerText && !subAttachment) ||
+      (!hasAnswerText && !subAttachment && !subMcqAnswers) ||
       !isNonEmptyString(record.submitted_at) ||
       !isNonEmptyString(record.updated_at)
     ) {
@@ -476,6 +544,8 @@ export function validateTeacherAssignmentSubmissions(
       submitted_at: record.submitted_at,
       updated_at: record.updated_at,
       attachment: subAttachment,
+      mcq_answers: subMcqAnswers,
+      is_auto_graded: record.is_auto_graded === true,
       grade: parseAssignmentGradeSummary(record.grade),
     });
   }

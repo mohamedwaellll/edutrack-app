@@ -15,13 +15,72 @@ import {
 } from './assignmentAttachmentService';
 import {
   parseAssignmentGradeSummary,
+  parseAssignmentMcqQuestions,
   parseRpcPayload as parsePortalRpcPayload,
   validateAssignmentsList,
   validateTeacherAssignmentSubmissions,
   type AssignmentGradeSummary,
   type AssignmentItem,
+  type AssignmentMcqQuestion,
   type TeacherAssignmentSubmission,
 } from './portalPayloadValidation';
+
+function normalizeMcqQuestionsInput(
+  mcqQuestions: AssignmentMcqQuestion[] | null | undefined
+): ServiceResult<AssignmentMcqQuestion[] | null> {
+  if (!mcqQuestions) return { data: null, error: null };
+  if (!Array.isArray(mcqQuestions) || mcqQuestions.length === 0 || mcqQuestions.length > 50) {
+    return { data: null, error: 'MCQ assignments must contain between 1 and 50 questions.' };
+  }
+  const normalized: AssignmentMcqQuestion[] = [];
+  let totalPoints = 0;
+  for (let i = 0; i < mcqQuestions.length; i += 1) {
+    const q = mcqQuestions[i];
+    const prompt = typeof q?.prompt === 'string' ? q.prompt.trim() : '';
+    if (!prompt) {
+      return { data: null, error: `Question ${i + 1} text is required.` };
+    }
+    const rawOpts = Array.isArray(q?.options) ? q.options : [];
+    const options = rawOpts.map((opt) => (typeof opt === 'string' ? opt.trim() : '')).filter(Boolean);
+    if (rawOpts.length < 2 || rawOpts.length > 6 || options.length !== rawOpts.length) {
+      return {
+        data: null,
+        error: `Question ${i + 1} must have between 2 and 6 non-empty choices.`,
+      };
+    }
+    const correctOption = q?.correct_option;
+    if (
+      typeof correctOption !== 'number' ||
+      !Number.isInteger(correctOption) ||
+      correctOption < 0 ||
+      correctOption >= options.length
+    ) {
+      return {
+        data: null,
+        error: `Question ${i + 1} must specify a valid correct choice.`,
+      };
+    }
+    const points = typeof q?.points === 'number' && Number.isFinite(q.points) ? q.points : 1;
+    if (points <= 0 || points > 100) {
+      return {
+        data: null,
+        error: `Question ${i + 1} points must be between 0.01 and 100.`,
+      };
+    }
+    totalPoints += points;
+    normalized.push({
+      id: typeof q?.id === 'string' && q.id.trim() ? q.id.trim() : `q${i + 1}`,
+      prompt,
+      options,
+      correct_option: correctOption,
+      points: Math.round(points * 100) / 100,
+    });
+  }
+  if (totalPoints <= 0 || totalPoints >= 1000) {
+    return { data: null, error: 'Total MCQ points must be between 0.01 and 999.99.' };
+  }
+  return { data: normalized, error: null };
+}
 
 export type VerifiedStudentStatus = StudentStatus | 'unknown';
 export type TeacherGradeCategory = GradeRecord['type'];
@@ -517,6 +576,7 @@ export const teacherPortalService = {
     instructions: string;
     dueAtIso: string;
     attachmentFile?: File | null;
+    mcqQuestions?: AssignmentMcqQuestion[] | null;
   }): Promise<ServiceResult<AssignmentItem>> {
     if (!isSupabaseConfigured()) {
       return { data: null, error: 'Supabase is not configured.' };
@@ -532,9 +592,19 @@ export const teacherPortalService = {
       return { data: null, error: 'Assignment title is required.' };
     }
 
-    const instructions = input.instructions.trim();
+    const mcqCheck = normalizeMcqQuestionsInput(input.mcqQuestions);
+    if (mcqCheck.error) {
+      return { data: null, error: mcqCheck.error };
+    }
+    const normalizedMcq = mcqCheck.data;
+
+    let instructions = input.instructions.trim();
     if (!instructions) {
-      return { data: null, error: 'Assignment instructions are required.' };
+      if (normalizedMcq) {
+        instructions = 'Answer all multiple-choice questions below.';
+      } else {
+        return { data: null, error: 'Assignment instructions are required.' };
+      }
     }
 
     const dueDate = new Date(input.dueAtIso);
@@ -589,6 +659,9 @@ export const teacherPortalService = {
         rpcParams.p_attachment_size = attachmentFile.size;
         rpcParams.p_attachment_mime_type = 'application/pdf';
       }
+      if (normalizedMcq) {
+        rpcParams.p_mcq_questions = normalizedMcq;
+      }
 
       const { data, error } = await supabase.rpc('create_teacher_assignment', rpcParams);
 
@@ -642,6 +715,7 @@ export const teacherPortalService = {
     instructions: string;
     dueAtIso: string;
     expectedVersion: number;
+    mcqQuestions?: AssignmentMcqQuestion[] | null;
   }): Promise<
     ServiceResult<{
       saved: boolean;
@@ -663,9 +737,19 @@ export const teacherPortalService = {
       return { data: null, error: 'Assignment title is required.' };
     }
 
-    const instructions = input.instructions.trim();
+    const mcqCheck = normalizeMcqQuestionsInput(input.mcqQuestions);
+    if (mcqCheck.error) {
+      return { data: null, error: mcqCheck.error };
+    }
+    const normalizedMcq = mcqCheck.data;
+
+    let instructions = input.instructions.trim();
     if (!instructions) {
-      return { data: null, error: 'Assignment instructions are required.' };
+      if (normalizedMcq) {
+        instructions = 'Answer all multiple-choice questions below.';
+      } else {
+        return { data: null, error: 'Assignment instructions are required.' };
+      }
     }
 
     const dueDate = new Date(input.dueAtIso);
@@ -674,13 +758,18 @@ export const teacherPortalService = {
     }
 
     try {
-      const { data, error } = await supabase.rpc('update_teacher_assignment', {
+      const rpcParams: Record<string, unknown> = {
         p_assignment_id: trimmedId,
         p_title: title,
         p_instructions: instructions,
         p_due_at: dueDate.toISOString(),
         p_expected_version: input.expectedVersion,
-      });
+      };
+      if (normalizedMcq) {
+        rpcParams.p_mcq_questions = normalizedMcq;
+      }
+
+      const { data, error } = await supabase.rpc('update_teacher_assignment', rpcParams);
 
       if (error) {
         return { data: null, error: error.message || 'Failed to update assignment.' };
@@ -717,6 +806,7 @@ export const teacherPortalService = {
       groupName: string;
       canGrade: boolean;
       dueAt: string;
+      mcqQuestions?: AssignmentMcqQuestion[] | null;
       submissions: TeacherAssignmentSubmission[];
     }>
   > {
@@ -758,6 +848,7 @@ export const teacherPortalService = {
           groupName: typeof rawMeta.group_name === 'string' ? rawMeta.group_name : '',
           canGrade: Boolean(rawMeta.can_grade),
           dueAt: typeof rawMeta.due_at === 'string' ? rawMeta.due_at : '',
+          mcqQuestions: parseAssignmentMcqQuestions(rawMeta.mcq_questions),
           submissions: validated.data,
         },
         error: null,

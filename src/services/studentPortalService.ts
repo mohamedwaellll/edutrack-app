@@ -11,12 +11,18 @@ import {
 import type { VerifiedStudentStatus } from './teacherPortalService';
 import {
   parseAssignmentAttachment,
+  parseAssignmentGradeSummary,
+  parseAssignmentMcqAnswers,
+  parseAssignmentMcqQuestions,
   parseRpcPayload,
   validateAssignmentsList,
   validateAttendanceList,
   validateGradesList,
   validateStudentCardSummary,
+  type AssignmentGradeSummary,
   type AssignmentItem,
+  type AssignmentMcqAnswers,
+  type AssignmentMcqQuestion,
   type AssignmentSubmissionItem,
 } from './portalPayloadValidation';
 
@@ -68,6 +74,8 @@ export interface SubmitAssignmentResult {
   saved: boolean;
   conflict: boolean;
   submission: AssignmentSubmissionItem | null;
+  grade?: AssignmentGradeSummary | null;
+  mcqQuestions?: AssignmentMcqQuestion[] | null;
   latestAssignment?: {
     id: string;
     title: string;
@@ -191,6 +199,7 @@ export const studentPortalService = {
       attachmentFile?: File | null;
       hasExistingAttachment?: boolean;
       expectedAssignmentVersion?: number | null;
+      mcqAnswers?: AssignmentMcqAnswers | null;
     }
   ): Promise<ServiceResult<SubmitAssignmentResult>> {
     if (!isSupabaseConfigured()) {
@@ -200,8 +209,10 @@ export const studentPortalService = {
     const cleanAnswer = answerText.trim();
     const attachmentFile = options?.attachmentFile ?? null;
     const hasExistingAttachment = Boolean(options?.hasExistingAttachment);
+    const mcqAnswers = options?.mcqAnswers ?? null;
+    const hasMcqAnswers = Boolean(mcqAnswers && Object.keys(mcqAnswers).length > 0);
 
-    if (!cleanAnswer && !attachmentFile && !hasExistingAttachment) {
+    if (!cleanAnswer && !attachmentFile && !hasExistingAttachment && !hasMcqAnswers) {
       return { data: null, error: 'Please enter an answer or attach a PDF file.' };
     }
 
@@ -255,6 +266,9 @@ export const studentPortalService = {
         rpcParams.p_attachment_size = attachmentFile.size;
         rpcParams.p_attachment_mime_type = 'application/pdf';
       }
+      if (hasMcqAnswers && mcqAnswers) {
+        rpcParams.p_mcq_answers = mcqAnswers;
+      }
 
       const { data, error } = await supabase.rpc('submit_student_assignment', rpcParams);
 
@@ -292,11 +306,12 @@ export const studentPortalService = {
 
       const rawSub = payload?.submission as Record<string, unknown> | undefined;
       const parsedAttachment = parseAssignmentAttachment(rawSub?.attachment);
+      const parsedMcqAnswers = parseAssignmentMcqAnswers(rawSub?.mcq_answers);
       const hasAnswer = typeof rawSub?.answer_text === 'string' && rawSub.answer_text.trim().length > 0;
       if (
         !rawSub ||
         typeof rawSub.id !== 'string' ||
-        (!hasAnswer && !parsedAttachment) ||
+        (!hasAnswer && !parsedAttachment && !parsedMcqAnswers) ||
         typeof rawSub.submitted_at !== 'string' ||
         typeof rawSub.updated_at !== 'string'
       ) {
@@ -322,7 +337,11 @@ export const studentPortalService = {
             submitted_at: rawSub.submitted_at,
             updated_at: rawSub.updated_at,
             attachment: parsedAttachment,
+            mcq_answers: parsedMcqAnswers,
+            is_auto_graded: rawSub.is_auto_graded === true,
           },
+          grade: parseAssignmentGradeSummary(payload?.grade),
+          mcqQuestions: parseAssignmentMcqQuestions(payload?.mcq_questions),
         },
         error: null,
       };

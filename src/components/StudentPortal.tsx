@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Award,
   CalendarCheck,
+  CheckCircle2,
   ClipboardList,
   Clock,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../contexts/authState';
 import { usePreferences } from '../contexts/preferencesState';
@@ -128,6 +130,9 @@ export const StudentPortal: React.FC = () => {
   });
 
   const [draftAnswers, setDraftAnswers] = useState<Record<string, string>>({});
+  const [mcqSelectionsByAssignment, setMcqSelectionsByAssignment] = useState<
+    Record<string, Record<string, number>>
+  >({});
   const [draftPdfByAssignment, setDraftPdfByAssignment] = useState<Record<string, File | null>>({});
   const [seenVersionByAssignment, setSeenVersionByAssignment] = useState<Record<string, number>>({});
   const [conflictAssignmentById, setConflictAssignmentById] = useState<
@@ -459,6 +464,122 @@ export const StudentPortal: React.FC = () => {
       error: null,
       assignments: refreshRes.data.assignments,
     });
+  };
+
+  const handleSubmitMcqAssignment = async (assignment: AssignmentItem) => {
+    if (submittingAssignmentRef.current || submittingAssignmentId) return;
+    const questions = assignment.mcq_questions ?? [];
+    if (questions.length === 0) return;
+
+    const selectedMap = mcqSelectionsByAssignment[assignment.id] ?? {};
+    const allAnswered = questions.every(
+      (q) =>
+        typeof selectedMap[q.id] === 'number' &&
+        Number.isInteger(selectedMap[q.id]) &&
+        selectedMap[q.id] >= 0 &&
+        selectedMap[q.id] < q.options.length
+    );
+    if (!allAnswered) {
+      setSubmissionErrorById((prev) => ({
+        ...prev,
+        [assignment.id]: t('studentMcqAnswerAllErr'),
+      }));
+      return;
+    }
+
+    const expectedAssignmentVersion =
+      seenVersionByAssignment[assignment.id] ?? assignment.assignment_version ?? 1;
+
+    submittingAssignmentRef.current = true;
+    setSubmittingAssignmentId(assignment.id);
+    setSubmissionErrorById((prev) => {
+      const next = { ...prev };
+      delete next[assignment.id];
+      return next;
+    });
+
+    const saveRes = await studentPortalService.submitStudentAssignment(assignment.id, '', {
+      studentId: portalData?.student?.id,
+      expectedAssignmentVersion,
+      mcqAnswers: selectedMap,
+    });
+    if (!mountedRef.current) {
+      submittingAssignmentRef.current = false;
+      return;
+    }
+
+    if (saveRes.error || !saveRes.data) {
+      submittingAssignmentRef.current = false;
+      setSubmittingAssignmentId(null);
+      setSubmissionErrorById((prev) => ({
+        ...prev,
+        [assignment.id]: saveRes.error || 'Failed to submit MCQ assignment.',
+      }));
+      return;
+    }
+
+    if (saveRes.data.conflict && saveRes.data.latestAssignment) {
+      const latest = saveRes.data.latestAssignment;
+      submittingAssignmentRef.current = false;
+      setSubmittingAssignmentId(null);
+      setConflictAssignmentById((prev) => ({
+        ...prev,
+        [assignment.id]: latest,
+      }));
+      setSeenVersionByAssignment((prev) => ({
+        ...prev,
+        [assignment.id]: latest.assignment_version,
+      }));
+      void loadStudentAssignments();
+      return;
+    }
+
+    setConflictAssignmentById((prev) => {
+      const next = { ...prev };
+      delete next[assignment.id];
+      return next;
+    });
+    setSeenVersionByAssignment((prev) => {
+      const next = { ...prev };
+      delete next[assignment.id];
+      return next;
+    });
+
+    const reqId = ++assignmentsReqIdRef.current;
+    const refreshRes = await studentPortalService.getStudentAssignments();
+    if (!mountedRef.current || reqId !== assignmentsReqIdRef.current) {
+      submittingAssignmentRef.current = false;
+      return;
+    }
+
+    submittingAssignmentRef.current = false;
+    setSubmittingAssignmentId(null);
+
+    if (refreshRes.error || !refreshRes.data) {
+      setSavedRefreshPendingWarning(true);
+      setAssignmentsState((prev) => ({
+        ...prev,
+        ownerUserId: currentUserId,
+        loading: false,
+        error: refreshRes.error || 'Failed to refresh assignments.',
+      }));
+      return;
+    }
+
+    setSavedRefreshPendingWarning(false);
+    setMcqSelectionsByAssignment((prev) => {
+      const next = { ...prev };
+      delete next[assignment.id];
+      return next;
+    });
+    setAssignmentsState({
+      ownerUserId: currentUserId,
+      loading: false,
+      error: null,
+      assignments: refreshRes.data.assignments,
+    });
+    setGamificationRefreshKey((k) => k + 1);
+    void refreshStudentPortalSilently();
   };
 
   const loadStudentSchedule = useCallback(async () => {
@@ -1166,6 +1287,16 @@ export const StudentPortal: React.FC = () => {
                   {assignmentsList.map((a) => {
                     const isPastDue = Boolean(a.is_past_due);
                     const hasSubmission = Boolean(a.submission);
+                    const isMcqAssignment = Boolean(a.mcq_questions && a.mcq_questions.length > 0);
+                    const mcqQuestions = a.mcq_questions ?? [];
+                    const mcqSelections = mcqSelectionsByAssignment[a.id] ?? {};
+                    const mcqAnsweredCount = mcqQuestions.filter(
+                      (q) =>
+                        typeof mcqSelections[q.id] === 'number' &&
+                        mcqSelections[q.id] >= 0 &&
+                        mcqSelections[q.id] < q.options.length
+                    ).length;
+                    const mcqTotalPoints = mcqQuestions.reduce((acc, q) => acc + q.points, 0);
                     const draftValue = draftAnswers[a.id] ?? a.submission?.answer_text ?? '';
                     const isSavingThis = submittingAssignmentId === a.id;
                     const itemError = submissionErrorById[a.id];
@@ -1178,7 +1309,21 @@ export const StudentPortal: React.FC = () => {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="space-y-0.5">
-                            <h3 className="text-sm font-bold text-[#17213B] dark:text-white">{a.title}</h3>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-sm font-bold text-[#17213B] dark:text-white">{a.title}</h3>
+                              {isMcqAssignment && (
+                                <span
+                                  data-testid={`student-assignment-mcq-badge-${a.id}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-700/60 text-[10px] font-bold text-[#174E50] dark:text-teal-300"
+                                >
+                                  {t('assignmentMcqBadge')} ·{' '}
+                                  {t('assignmentMcqQuestionsCount', {
+                                    count: mcqQuestions.length,
+                                    points: mcqTotalPoints,
+                                  })}
+                                </span>
+                              )}
+                            </div>
                             {a.group_name && (
                               <p
                                 data-testid={`student-assignment-group-${a.id}`}
@@ -1339,9 +1484,19 @@ export const StudentPortal: React.FC = () => {
                             data-testid={`student-assignment-grade-${a.id}`}
                             className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 px-3 py-2 text-xs flex items-center justify-between gap-2"
                           >
-                            <span className="font-bold text-emerald-900 dark:text-emerald-200">
-                              {t('assignmentGradeResultLabel')}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                                {t('assignmentGradeResultLabel')}
+                              </span>
+                              {a.submission?.is_auto_graded && (
+                                <span
+                                  data-testid={`student-assignment-auto-graded-${a.id}`}
+                                  className="px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900/60 border border-teal-300 dark:border-teal-700 text-[10px] font-bold text-[#174E50] dark:text-teal-200"
+                                >
+                                  {t('studentMcqAutoGradedBadge')}
+                                </span>
+                              )}
+                            </div>
                             <span
                               dir="ltr"
                               className="font-mono font-extrabold text-sm text-[#174E50] dark:text-teal-300 tabular-nums"
@@ -1351,7 +1506,194 @@ export const StudentPortal: React.FC = () => {
                           </div>
                         )}
 
-                        {!isPastDue && (
+                        {isMcqAssignment ? (
+                          hasSubmission ? (
+                            <div
+                              data-testid={`student-mcq-review-${a.id}`}
+                              className="space-y-2.5 pt-2 border-t border-[#E6E8E2] dark:border-slate-800"
+                            >
+                              {mcqQuestions.map((q, qIdx) => {
+                                const selectedIdx = a.submission?.mcq_answers?.[q.id];
+                                const hasCorrectKey = typeof q.correct_option === 'number';
+                                const isQuestionCorrect =
+                                  hasCorrectKey &&
+                                  typeof selectedIdx === 'number' &&
+                                  selectedIdx === q.correct_option;
+                                return (
+                                  <div
+                                    key={`${a.id}-review-${q.id}`}
+                                    data-testid={`student-mcq-review-q-${a.id}-${q.id}`}
+                                    className="rounded-xl bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-700 p-3 space-y-2"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <p className="text-xs font-bold text-[#17213B] dark:text-white">
+                                        {qIdx + 1}. {q.prompt}
+                                      </p>
+                                      {hasCorrectKey && (
+                                        <span
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                            isQuestionCorrect
+                                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-700/50'
+                                              : 'bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-700/50'
+                                          }`}
+                                        >
+                                          {isQuestionCorrect ? (
+                                            <CheckCircle2 className="w-3 h-3" />
+                                          ) : (
+                                            <XCircle className="w-3 h-3" />
+                                          )}
+                                          {isQuestionCorrect ? t('studentMcqCorrectTag') : t('studentMcqWrongTag')} · {q.points}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      {q.options.map((optText, optIdx) => {
+                                        const isChosen = selectedIdx === optIdx;
+                                        const isRightOption = q.correct_option === optIdx;
+                                        const optionClass = isRightOption
+                                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100'
+                                          : isChosen
+                                            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100'
+                                            : 'bg-[#F8F7F2] dark:bg-[#0D1520] border-[#E6E8E2] dark:border-slate-800 text-[#64748B] dark:text-slate-400';
+                                        return (
+                                          <div
+                                            key={`${q.id}-rev-opt-${optIdx}`}
+                                            className={`px-3 py-1.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${optionClass}`}
+                                          >
+                                            <span>
+                                              <strong dir="ltr" className="font-mono me-1.5">
+                                                {String.fromCharCode(65 + optIdx)}.
+                                              </strong>
+                                              {optText}
+                                            </span>
+                                            <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-bold">
+                                              {isChosen && <span>{t('studentMcqYourAnswerLabel')}</span>}
+                                              {isRightOption && (
+                                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                              )}
+                                              {isChosen && !isRightOption && (
+                                                <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                                              )}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : !isPastDue ? (
+                            <form
+                              data-testid={`student-mcq-quiz-${a.id}`}
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void handleSubmitMcqAssignment(a);
+                              }}
+                              className="space-y-3 pt-2 border-t border-[#E6E8E2] dark:border-slate-800"
+                              noValidate
+                            >
+                              <div className="flex items-center justify-between text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
+                                <span>{t('mcqBuilderHeading')}</span>
+                                <span dir="ltr" className="font-mono text-[#174E50] dark:text-teal-300">
+                                  {t('studentMcqAnsweredProgress', {
+                                    answered: mcqAnsweredCount,
+                                    total: mcqQuestions.length,
+                                  })}
+                                </span>
+                              </div>
+                              <div className="space-y-3">
+                                {mcqQuestions.map((q, qIdx) => {
+                                  const chosenIdx = mcqSelections[q.id];
+                                  return (
+                                    <fieldset
+                                      key={`${a.id}-q-${q.id}`}
+                                      className="rounded-xl bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-700 p-3 space-y-2"
+                                    >
+                                      <legend className="text-xs font-bold text-[#17213B] dark:text-white px-1">
+                                        {qIdx + 1}. {q.prompt}{' '}
+                                        <span dir="ltr" className="font-mono text-[10px] text-[#174E50] dark:text-teal-300">
+                                          ({q.points} pts)
+                                        </span>
+                                      </legend>
+                                      <div className="space-y-1.5">
+                                        {q.options.map((optText, optIdx) => {
+                                          const checked = chosenIdx === optIdx;
+                                          return (
+                                            <label
+                                              key={`${q.id}-opt-${optIdx}`}
+                                              data-testid={`student-mcq-option-label-${a.id}-${q.id}-${optIdx}`}
+                                              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-xs cursor-pointer transition ${
+                                                checked
+                                                  ? 'bg-teal-50/80 dark:bg-teal-950/40 border-[#174E50] dark:border-teal-400 text-[#17213B] dark:text-white font-semibold'
+                                                  : 'bg-[#F8F7F2] dark:bg-[#0D1520] border-[#E6E8E2] dark:border-slate-700 text-[#26334A] dark:text-slate-200 hover:border-[#174E50]/40'
+                                              }`}
+                                            >
+                                              <input
+                                                type="radio"
+                                                name={`student-mcq-${a.id}-${q.id}`}
+                                                data-testid={`student-mcq-option-${a.id}-${q.id}-${optIdx}`}
+                                                checked={checked}
+                                                disabled={isSavingThis}
+                                                onChange={() => {
+                                                  captureSeenAssignmentVersion(a);
+                                                  setMcqSelectionsByAssignment((prev) => ({
+                                                    ...prev,
+                                                    [a.id]: {
+                                                      ...(prev[a.id] ?? {}),
+                                                      [q.id]: optIdx,
+                                                    },
+                                                  }));
+                                                }}
+                                                className="text-[#174E50] focus:ring-[#174E50] cursor-pointer"
+                                              />
+                                              <span dir="ltr" className="font-mono font-bold text-[#174E50] dark:text-teal-300">
+                                                {String.fromCharCode(65 + optIdx)}.
+                                              </span>
+                                              <span>{optText}</span>
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                    </fieldset>
+                                  );
+                                })}
+                              </div>
+                              {conflictAssignmentById[a.id] && (
+                                <div
+                                  role="alert"
+                                  data-testid={`student-assignment-conflict-${a.id}`}
+                                  className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/50 text-amber-900 dark:text-amber-200 text-[11px] space-y-1.5"
+                                >
+                                  <div className="font-bold flex items-start gap-2">
+                                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                    <span>{t('studentAssignmentVersionConflictErr')}</span>
+                                  </div>
+                                </div>
+                              )}
+                              {itemError && (
+                                <div
+                                  role="alert"
+                                  data-testid={`student-submission-error-${a.id}`}
+                                  className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-700/50 text-rose-700 dark:text-rose-200 text-[11px] flex items-center gap-2"
+                                >
+                                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{itemError}</span>
+                                </div>
+                              )}
+                              <div className="flex justify-end">
+                                <button
+                                  type="submit"
+                                  data-testid={`submit-student-mcq-btn-${a.id}`}
+                                  disabled={isSavingThis}
+                                  className="px-4 py-2 rounded-xl bg-[#174E50] hover:bg-[#123E40] dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer transition"
+                                >
+                                  {isSavingThis ? t('submittingAnswerBtn') : t('studentMcqSubmitBtn')}
+                                </button>
+                              </div>
+                            </form>
+                          ) : null
+                        ) : !isPastDue && (
                           <form
                             onSubmit={(e) => {
                               e.preventDefault();

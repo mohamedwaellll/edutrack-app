@@ -18,8 +18,10 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../contexts/authState';
 import { usePreferences } from '../contexts/preferencesState';
@@ -52,8 +54,26 @@ import {
   formatCairoDateTime,
   isoToCairoDateTimeLocal,
   type AssignmentItem,
+  type AssignmentMcqQuestion,
   type TeacherAssignmentSubmission,
 } from '../services/portalPayloadValidation';
+
+function createDefaultMcqQuestion(id: string): AssignmentMcqQuestion {
+  return {
+    id,
+    prompt: '',
+    options: ['', '', '', ''],
+    correct_option: 0,
+    points: 5,
+  };
+}
+
+function nextMcqQuestionId(existing: AssignmentMcqQuestion[]): string {
+  const used = new Set(existing.map((q) => q.id));
+  let n = existing.length + 1;
+  while (used.has(`q${n}`)) n += 1;
+  return `q${n}`;
+}
 import {
   teacherPortalService,
   TeacherAssignedGroup,
@@ -149,6 +169,7 @@ export const TeacherPortal: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const [submissionsAssignment, setSubmissionsAssignment] = useState<AssignmentItem | null>(null);
+  const [submissionsMcqQuestions, setSubmissionsMcqQuestions] = useState<AssignmentMcqQuestion[] | null>(null);
   const [submissionsList, setSubmissionsList] = useState<TeacherAssignmentSubmission[]>([]);
   const [submissionsTrackerStudents, setSubmissionsTrackerStudents] = useState<TeacherRosterStudent[]>([]);
   const [trackerFilter, setTrackerFilter] = useState<'all' | 'not_submitted' | 'pending_grading' | 'graded'>('all');
@@ -176,6 +197,10 @@ export const TeacherPortal: React.FC = () => {
   const [assignmentInstructions, setAssignmentInstructions] = useState('');
   const [assignmentDueLocal, setAssignmentDueLocal] = useState('');
   const [assignmentTargetGroupId, setAssignmentTargetGroupId] = useState('');
+  const [assignmentFormat, setAssignmentFormat] = useState<'standard' | 'mcq'>('standard');
+  const [mcqQuestionsDraft, setMcqQuestionsDraft] = useState<AssignmentMcqQuestion[]>(() => [
+    createDefaultMcqQuestion('q1'),
+  ]);
   const [editingAssignment, setEditingAssignment] = useState<AssignmentItem | null>(null);
   const [editConflictAssignment, setEditConflictAssignment] = useState<AssignmentItem | null>(null);
   const [editConflictConfirmed, setEditConflictConfirmed] = useState(false);
@@ -603,6 +628,8 @@ export const TeacherPortal: React.FC = () => {
     setAssignmentTitle('');
     setAssignmentInstructions('');
     setAssignmentDueLocal('');
+    setAssignmentFormat('standard');
+    setMcqQuestionsDraft([createDefaultMcqQuestion('q1')]);
     setAssignmentPdfFile(null);
     if (assignmentPdfInputRef.current) {
       assignmentPdfInputRef.current.value = '';
@@ -620,6 +647,19 @@ export const TeacherPortal: React.FC = () => {
     setAssignmentTitle(assignment.title);
     setAssignmentInstructions(assignment.instructions);
     setAssignmentDueLocal(isoToCairoDateTimeLocal(assignment.due_at));
+    if (assignment.mcq_questions && assignment.mcq_questions.length > 0) {
+      setAssignmentFormat('mcq');
+      setMcqQuestionsDraft(
+        assignment.mcq_questions.map((q) => ({
+          ...q,
+          options: [...q.options],
+          correct_option: typeof q.correct_option === 'number' ? q.correct_option : 0,
+        }))
+      );
+    } else {
+      setAssignmentFormat('standard');
+      setMcqQuestionsDraft([createDefaultMcqQuestion('q1')]);
+    }
     setAssignmentPdfFile(null);
     if (assignmentPdfInputRef.current) {
       assignmentPdfInputRef.current.value = '';
@@ -725,6 +765,7 @@ export const TeacherPortal: React.FC = () => {
 
     setSubmissionsCanGrade(subRes.data.canGrade);
     setSubmissionsDueAt(subRes.data.dueAt);
+    setSubmissionsMcqQuestions(subRes.data.mcqQuestions ?? null);
     setSubmissionsList(subRes.data.submissions);
     setSubmissionsTrackerStudents(rosterRes.data.students.filter((s) => s.status === 'active'));
     setSubmissionsRefreshPendingWarning(false);
@@ -732,6 +773,7 @@ export const TeacherPortal: React.FC = () => {
 
   const openSubmissionsModal = (assignment: AssignmentItem) => {
     setSubmissionsAssignment(assignment);
+    setSubmissionsMcqQuestions(assignment.mcq_questions ?? null);
     setSubmissionsList([]);
     setSubmissionsTrackerStudents([]);
     setTrackerFilter('all');
@@ -875,8 +917,52 @@ export const TeacherPortal: React.FC = () => {
       return;
     }
 
+    let preparedMcqQuestions: AssignmentMcqQuestion[] | null = null;
+    if (assignmentFormat === 'mcq') {
+      if (mcqQuestionsDraft.length === 0 || mcqQuestionsDraft.length > 50) {
+        setModalError(t('mcqValidationEmptyErr'));
+        return;
+      }
+      const normalized: AssignmentMcqQuestion[] = [];
+      let totalMcqPoints = 0;
+      for (const q of mcqQuestionsDraft) {
+        const cleanPrompt = q.prompt.trim();
+        const cleanOptions = q.options.map((opt) => opt.trim());
+        const correctOpt = typeof q.correct_option === 'number' ? q.correct_option : -1;
+        const pts = Number(q.points);
+        if (
+          !cleanPrompt ||
+          cleanOptions.length < 2 ||
+          cleanOptions.length > 6 ||
+          cleanOptions.some((opt) => !opt) ||
+          !Number.isInteger(correctOpt) ||
+          correctOpt < 0 ||
+          correctOpt >= cleanOptions.length ||
+          !Number.isFinite(pts) ||
+          pts <= 0 ||
+          pts > 100
+        ) {
+          setModalError(t('mcqValidationEmptyErr'));
+          return;
+        }
+        totalMcqPoints += pts;
+        normalized.push({
+          id: q.id,
+          prompt: cleanPrompt,
+          options: cleanOptions,
+          correct_option: correctOpt,
+          points: Math.round(pts * 100) / 100,
+        });
+      }
+      if (totalMcqPoints <= 0 || totalMcqPoints >= 1000) {
+        setModalError(t('mcqValidationEmptyErr'));
+        return;
+      }
+      preparedMcqQuestions = normalized;
+    }
+
     const trimmedInstructions = assignmentInstructions.trim();
-    if (!trimmedInstructions) {
+    if (!trimmedInstructions && assignmentFormat !== 'mcq') {
       setModalError(t('assignmentInstructionsRequiredErr'));
       return;
     }
@@ -912,6 +998,7 @@ export const TeacherPortal: React.FC = () => {
         instructions: trimmedInstructions,
         dueAtIso,
         expectedVersion,
+        mcqQuestions: preparedMcqQuestions,
       });
 
       if (!mountedRef.current) {
@@ -977,7 +1064,8 @@ export const TeacherPortal: React.FC = () => {
       title: trimmedTitle,
       instructions: trimmedInstructions,
       dueAtIso,
-      attachmentFile: assignmentPdfFile,
+      attachmentFile: assignmentFormat === 'mcq' ? null : assignmentPdfFile,
+      mcqQuestions: preparedMcqQuestions,
     });
 
     if (!mountedRef.current) {
@@ -1809,7 +1897,21 @@ export const TeacherPortal: React.FC = () => {
                           className="rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-2"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="text-sm font-bold text-[#17213B] dark:text-white">{a.title}</h4>
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <h4 className="text-sm font-bold text-[#17213B] dark:text-white">{a.title}</h4>
+                              {a.mcq_questions && a.mcq_questions.length > 0 && (
+                                <span
+                                  data-testid={`teacher-assignment-mcq-badge-${a.id}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-700/60 text-[10px] font-bold text-[#174E50] dark:text-teal-300"
+                                >
+                                  {t('assignmentMcqBadge')} ·{' '}
+                                  {t('assignmentMcqQuestionsCount', {
+                                    count: a.mcq_questions.length,
+                                    points: a.mcq_questions.reduce((acc, q) => acc + q.points, 0),
+                                  })}
+                                </span>
+                              )}
+                            </div>
                             <span
                               dir="ltr"
                               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-[#E6E8E2] dark:border-slate-700 text-[11px] font-mono font-semibold text-[#174E50] dark:text-teal-300"
@@ -2724,7 +2826,9 @@ export const TeacherPortal: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-labelledby="teacher-assignment-modal-title"
-            className="my-auto max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-700 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4 text-xs"
+            className={`my-auto max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-700 rounded-2xl p-6 ${
+              assignmentFormat === 'mcq' ? 'max-w-2xl' : 'max-w-md'
+            } w-full shadow-2xl space-y-4 text-xs`}
           >
             <div className="flex items-center justify-between gap-2">
               <h3
@@ -2793,6 +2897,43 @@ export const TeacherPortal: React.FC = () => {
             )}
 
             <form onSubmit={handleSaveAssignment} className="space-y-3" noValidate>
+              {!editingAssignment && (
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800">
+                  <button
+                    type="button"
+                    data-testid="assignment-mode-standard"
+                    disabled={submitting}
+                    onClick={() => {
+                      setAssignmentFormat('standard');
+                      setModalError(null);
+                    }}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      assignmentFormat === 'standard'
+                        ? 'bg-[#174E50] text-white shadow-xs dark:bg-teal-600'
+                        : 'text-[#64748B] dark:text-slate-300 hover:text-[#17213B] dark:hover:text-white'
+                    }`}
+                  >
+                    {t('assignmentModeStandard')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="assignment-mode-mcq"
+                    disabled={submitting}
+                    onClick={() => {
+                      setAssignmentFormat('mcq');
+                      setModalError(null);
+                    }}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      assignmentFormat === 'mcq'
+                        ? 'bg-[#174E50] text-white shadow-xs dark:bg-teal-600'
+                        : 'text-[#64748B] dark:text-slate-300 hover:text-[#17213B] dark:hover:text-white'
+                    }`}
+                  >
+                    {t('assignmentModeMcq')}
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="assignment-title-input"
@@ -2820,14 +2961,244 @@ export const TeacherPortal: React.FC = () => {
                 </label>
                 <textarea
                   id="assignment-instructions-input"
-                  rows={4}
+                  rows={assignmentFormat === 'mcq' ? 2 : 4}
                   value={assignmentInstructions}
                   onChange={(e) => setAssignmentInstructions(e.target.value)}
                   disabled={submitting}
-                  placeholder={t('assignmentInstructionsPlaceholder')}
+                  placeholder={
+                    assignmentFormat === 'mcq'
+                      ? t('mcqInstructionsOptionalPlaceholder')
+                      : t('assignmentInstructionsPlaceholder')
+                  }
                   className="w-full px-3 py-2 rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-700 text-[#17213B] dark:text-white focus:outline-none focus:border-[#174E50] dark:focus:border-teal-400"
                 />
               </div>
+
+              {assignmentFormat === 'mcq' && (
+                <section
+                  data-testid="assignment-mcq-builder"
+                  className="rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-3.5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-[#17213B] dark:text-white">
+                      {t('mcqBuilderHeading')}
+                    </h4>
+                    <span
+                      data-testid="mcq-total-points-badge"
+                      className="px-2.5 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-700/60 text-[11px] font-bold text-[#174E50] dark:text-teal-300"
+                    >
+                      {t('mcqTotalPointsLabel', {
+                        points: mcqQuestionsDraft.reduce(
+                          (acc, q) => acc + (Number.isFinite(Number(q.points)) ? Number(q.points) : 0),
+                          0
+                        ),
+                      })}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {mcqQuestionsDraft.map((q, qIdx) => (
+                      <div
+                        key={q.id}
+                        data-testid={`mcq-question-card-${qIdx}`}
+                        className="rounded-xl bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-700 p-3 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-[#174E50] dark:text-teal-300">
+                            {t('mcqQuestionLabel', { index: qIdx + 1 })}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <label className="inline-flex items-center gap-1.5 text-[11px] text-[#64748B] dark:text-slate-300">
+                              <span>{t('mcqPointsLabel')}</span>
+                              <input
+                                type="number"
+                                min="0.5"
+                                max="100"
+                                step="0.5"
+                                dir="ltr"
+                                data-testid={`mcq-question-points-${qIdx}`}
+                                value={q.points}
+                                disabled={submitting}
+                                onChange={(e) => {
+                                  const nextPts = Number(e.target.value);
+                                  setMcqQuestionsDraft((prev) =>
+                                    prev.map((item, idx) =>
+                                      idx === qIdx ? { ...item, points: Number.isFinite(nextPts) ? nextPts : 1 } : item
+                                    )
+                                  );
+                                }}
+                                className="w-16 px-2 py-1 rounded-lg bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-700 text-xs font-mono text-[#17213B] dark:text-white"
+                              />
+                            </label>
+                            {mcqQuestionsDraft.length > 1 && (
+                              <button
+                                type="button"
+                                data-testid={`remove-mcq-question-${qIdx}`}
+                                disabled={submitting}
+                                onClick={() =>
+                                  setMcqQuestionsDraft((prev) => prev.filter((_, idx) => idx !== qIdx))
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{t('mcqRemoveQuestionBtn')}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#17213B] dark:text-slate-200 mb-1">
+                            {t('mcqQuestionPromptLabel')}
+                          </label>
+                          <input
+                            type="text"
+                            data-testid={`mcq-question-prompt-${qIdx}`}
+                            value={q.prompt}
+                            disabled={submitting}
+                            placeholder={t('mcqQuestionPromptPlaceholder')}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setMcqQuestionsDraft((prev) =>
+                                prev.map((item, idx) => (idx === qIdx ? { ...item, prompt: val } : item))
+                              );
+                            }}
+                            className="w-full px-3 py-1.5 rounded-lg bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-700 text-xs text-[#17213B] dark:text-white focus:outline-none focus:border-[#174E50]"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
+                              {t('mcqOptionsLabel')}
+                            </span>
+                            {q.options.length < 6 && (
+                              <button
+                                type="button"
+                                data-testid={`mcq-question-${qIdx}-add-option`}
+                                disabled={submitting}
+                                onClick={() =>
+                                  setMcqQuestionsDraft((prev) =>
+                                    prev.map((item, idx) =>
+                                      idx === qIdx && item.options.length < 6
+                                        ? { ...item, options: [...item.options, ''] }
+                                        : item
+                                    )
+                                  )
+                                }
+                                className="text-[11px] font-bold text-[#174E50] dark:text-teal-300 hover:underline cursor-pointer"
+                              >
+                                {t('mcqAddOptionBtn')}
+                              </button>
+                            )}
+                          </div>
+
+                          {q.options.map((optVal, optIdx) => {
+                            const letter = String.fromCharCode(65 + optIdx);
+                            const isCorrect = q.correct_option === optIdx;
+                            return (
+                              <div key={`${q.id}-opt-${optIdx}`} className="flex items-center gap-2">
+                                <input
+                                  type="radio"
+                                  name={`mcq-correct-${q.id}`}
+                                  data-testid={`mcq-question-${qIdx}-correct-${optIdx}`}
+                                  checked={isCorrect}
+                                  disabled={submitting}
+                                  aria-label={`${t('mcqCorrectOptionHint')} ${letter}`}
+                                  onChange={() =>
+                                    setMcqQuestionsDraft((prev) =>
+                                      prev.map((item, idx) =>
+                                        idx === qIdx ? { ...item, correct_option: optIdx } : item
+                                      )
+                                    )
+                                  }
+                                  className="text-[#174E50] focus:ring-[#174E50] cursor-pointer"
+                                />
+                                <span
+                                  dir="ltr"
+                                  className={`w-6 text-center font-mono text-[11px] font-bold px-1 py-0.5 rounded ${
+                                    isCorrect
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : 'bg-[#F8F7F2] text-[#64748B] dark:bg-slate-800 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {letter}
+                                </span>
+                                <input
+                                  type="text"
+                                  data-testid={`mcq-question-${qIdx}-option-${optIdx}`}
+                                  value={optVal}
+                                  disabled={submitting}
+                                  placeholder={t('mcqOptionPlaceholder', { letter })}
+                                  onChange={(e) => {
+                                    const nextText = e.target.value;
+                                    setMcqQuestionsDraft((prev) =>
+                                      prev.map((item, idx) => {
+                                        if (idx !== qIdx) return item;
+                                        const nextOpts = item.options.map((o, oIdx) =>
+                                          oIdx === optIdx ? nextText : o
+                                        );
+                                        return { ...item, options: nextOpts };
+                                      })
+                                    );
+                                  }}
+                                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-700 text-xs text-[#17213B] dark:text-white focus:outline-none focus:border-[#174E50]"
+                                />
+                                {q.options.length > 2 && (
+                                  <button
+                                    type="button"
+                                    data-testid={`mcq-question-${qIdx}-remove-option-${optIdx}`}
+                                    disabled={submitting}
+                                    onClick={() =>
+                                      setMcqQuestionsDraft((prev) =>
+                                        prev.map((item, idx) => {
+                                          if (idx !== qIdx || item.options.length <= 2) return item;
+                                          const filtered = item.options.filter((_, oIdx) => oIdx !== optIdx);
+                                          const prevCorrect =
+                                            typeof item.correct_option === 'number' ? item.correct_option : 0;
+                                          let nextCorrect = prevCorrect;
+                                          if (prevCorrect === optIdx) nextCorrect = 0;
+                                          else if (prevCorrect > optIdx) nextCorrect = prevCorrect - 1;
+                                          return {
+                                            ...item,
+                                            options: filtered,
+                                            correct_option: Math.min(nextCorrect, filtered.length - 1),
+                                          };
+                                        })
+                                      )
+                                    }
+                                    className="p-1 text-[#7B8794] hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {mcqQuestionsDraft.length < 50 && (
+                    <button
+                      type="button"
+                      data-testid="add-mcq-question-btn"
+                      disabled={submitting}
+                      onClick={() =>
+                        setMcqQuestionsDraft((prev) => [
+                          ...prev,
+                          createDefaultMcqQuestion(nextMcqQuestionId(prev)),
+                        ])
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-[#174E50]/50 dark:border-teal-500/50 bg-white dark:bg-slate-800 hover:bg-[#D8E8DC]/40 dark:hover:bg-slate-700 text-[11px] font-bold text-[#174E50] dark:text-teal-300 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{t('mcqAddQuestionBtn')}</span>
+                    </button>
+                  )}
+                </section>
+              )}
 
               <div>
                 <label
@@ -2861,7 +3232,7 @@ export const TeacherPortal: React.FC = () => {
                     </span>
                   </div>
                 ) : null
-              ) : (
+              ) : assignmentFormat === 'standard' ? (
                 <div>
                   <label
                     htmlFor="assignment-pdf-input"
@@ -2921,7 +3292,7 @@ export const TeacherPortal: React.FC = () => {
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
 
               {editConflictAssignment && (
                 <div
@@ -3244,6 +3615,14 @@ export const TeacherPortal: React.FC = () => {
                           >
                             {isGraded ? t('submissionGradedBadge') : t('submissionPendingGrading')}
                           </span>
+                          {sub.is_auto_graded && (
+                            <span
+                              data-testid={`submission-auto-graded-badge-${sub.student_code}`}
+                              className="px-2 py-0.5 rounded-full border border-teal-200 dark:border-teal-700/60 bg-teal-50 dark:bg-teal-950/60 text-[10px] font-bold text-[#174E50] dark:text-teal-300"
+                            >
+                              {t('studentMcqAutoGradedBadge')}
+                            </span>
+                          )}
                         </div>
                         <span dir="ltr" className="font-mono text-[11px] text-[#64748B] dark:text-slate-400">
                           {formatCairoDateTime(sub.updated_at)}
@@ -3254,6 +3633,58 @@ export const TeacherPortal: React.FC = () => {
                         <p className="text-[#26334A] dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
                           {sub.answer_text}
                         </p>
+                      )}
+
+                      {submissionsMcqQuestions && submissionsMcqQuestions.length > 0 && sub.mcq_answers && (
+                        <div className="space-y-1.5 rounded-lg bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-700 p-2.5">
+                          {submissionsMcqQuestions.map((q, qIdx) => {
+                            const selectedIdx = sub.mcq_answers?.[q.id];
+                            const isCorrect =
+                              typeof selectedIdx === 'number' &&
+                              typeof q.correct_option === 'number' &&
+                              selectedIdx === q.correct_option;
+                            return (
+                              <div
+                                key={`${sub.id}-${q.id}`}
+                                className="flex items-start justify-between gap-2 text-[11px] border-b last:border-b-0 border-[#E6E8E2] dark:border-slate-800 pb-1 last:pb-0"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold text-[#17213B] dark:text-white">
+                                    {qIdx + 1}. {q.prompt}
+                                  </span>
+                                  <div className="text-[#64748B] dark:text-slate-400">
+                                    {t('studentMcqYourAnswerLabel')}:{' '}
+                                    <span
+                                      className={
+                                        isCorrect
+                                          ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                                          : 'font-bold text-rose-700 dark:text-rose-300'
+                                      }
+                                    >
+                                      {typeof selectedIdx === 'number' && q.options[selectedIdx]
+                                        ? `${String.fromCharCode(65 + selectedIdx)}. ${q.options[selectedIdx]}`
+                                        : '—'}
+                                    </span>
+                                    {!isCorrect && typeof q.correct_option === 'number' && q.options[q.correct_option] && (
+                                      <>
+                                        {' · '}
+                                        <span>{t('studentMcqCorrectAnswerLabel')}: </span>
+                                        <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                          {`${String.fromCharCode(65 + q.correct_option)}. ${q.options[q.correct_option]}`}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                                {isCorrect ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                                ) : (
+                                  <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
 
                       {sub.attachment && (

@@ -72,6 +72,7 @@ const MIGRATIONS = [
   '20261204000001_edutrack_strict_teacher_attendance_session_lock.sql',
   '20261204000002_edutrack_mandatory_group_schedule.sql',
   '20261204000003_edutrack_group_request_rate_limit.sql',
+  '20261204000004_edutrack_mcq_auto_graded_assignments.sql',
 ];
 
 export const DEMO_USERS = {
@@ -1038,7 +1039,7 @@ const server = http.createServer(async (req, res) => {
             break;
           case 'create_teacher_assignment':
             q = await db.query(
-              `SELECT public.create_teacher_assignment($1::uuid, $2::text, $3::text, $4::timestamptz, $5::text, $6::text, $7::integer, $8::text) AS res;`,
+              `SELECT public.create_teacher_assignment($1::uuid, $2::text, $3::text, $4::timestamptz, $5::text, $6::text, $7::integer, $8::text, $9::jsonb) AS res;`,
               [
                 body.p_group_id,
                 body.p_title,
@@ -1048,6 +1049,7 @@ const server = http.createServer(async (req, res) => {
                 body.p_attachment_name ?? null,
                 body.p_attachment_size ?? null,
                 body.p_attachment_mime_type ?? null,
+                body.p_mcq_questions ? JSON.stringify(body.p_mcq_questions) : null,
               ]
             );
             break;
@@ -1062,13 +1064,14 @@ const server = http.createServer(async (req, res) => {
             break;
           case 'update_teacher_assignment':
             q = await db.query(
-              `SELECT public.update_teacher_assignment($1::uuid, $2::text, $3::text, $4::timestamptz, $5::integer) AS res;`,
+              `SELECT public.update_teacher_assignment($1::uuid, $2::text, $3::text, $4::timestamptz, $5::integer, $6::jsonb) AS res;`,
               [
                 body.p_assignment_id,
                 body.p_title,
                 body.p_instructions,
                 body.p_due_at,
                 body.p_expected_version ?? null,
+                body.p_mcq_questions ? JSON.stringify(body.p_mcq_questions) : null,
               ]
             );
             break;
@@ -1077,7 +1080,7 @@ const server = http.createServer(async (req, res) => {
             break;
           case 'submit_student_assignment':
             q = await db.query(
-              `SELECT public.submit_student_assignment($1::uuid, $2::text, $3::text, $4::text, $5::integer, $6::text, $7::integer) AS res;`,
+              `SELECT public.submit_student_assignment($1::uuid, $2::text, $3::text, $4::text, $5::integer, $6::text, $7::integer, $8::jsonb) AS res;`,
               [
                 body.p_assignment_id,
                 body.p_answer_text ?? null,
@@ -1086,6 +1089,7 @@ const server = http.createServer(async (req, res) => {
                 body.p_attachment_size ?? null,
                 body.p_attachment_mime_type ?? null,
                 body.p_expected_assignment_version ?? null,
+                body.p_mcq_answers ? JSON.stringify(body.p_mcq_answers) : null,
               ]
             );
             break;
