@@ -400,7 +400,7 @@ describe('Batch 6B UI Workflows (Multi-Group Enrollments, Same-Grade Guard & Gro
     const optionValues = Array.from(toSelect.options).map((o) => o.value);
     expect(optionValues).toEqual([GRP_PHYS_2]);
     expect(optionValues).not.toContain(GRP_CHEM);
-    expect(screen.getByTestId('selected-target-group-preview').textContent).toContain('Wed 16:00');
+    expect(screen.getByTestId('selected-target-group-preview').textContent).toContain('Wed 4:00 PM');
     expect(screen.queryByTestId('group-request-subject-mismatch-warn')).toBeNull();
 
     fireEvent.change(screen.getByTestId('group-request-type-select'), {

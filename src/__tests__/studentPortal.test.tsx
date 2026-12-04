@@ -127,7 +127,7 @@ describe('Student Portal Stage D (App Entry Point, Isolation & Error vs Empty St
     expect(screen.getByTestId('student-card-grade').textContent).toBe('Grade 9');
     expect(screen.getByTestId('student-card-group').textContent).toBe('Group D-Alpha');
     expect(screen.getAllByText('2026-11-21').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('08:05')).toBeDefined();
+    expect(screen.getByText('8:05 AM')).toBeDefined();
     expect(screen.getByText('Days without a record do not count as absent', { exact: false })).toBeDefined();
     expect(screen.getByText('Algebra Midterm')).toBeDefined();
     expect(screen.getByText('18 / 20')).toBeDefined();
@@ -145,7 +145,7 @@ describe('Student Portal Stage D (App Entry Point, Isolation & Error vs Empty St
     render(<App />);
     await waitFor(() => {
       expect(screen.getByText('18 / 20')).toBeDefined();
-      expect(screen.getByText('08:05')).toBeDefined();
+      expect(screen.getByText('8:05 AM')).toBeDefined();
     });
   });
 
@@ -250,7 +250,7 @@ describe('Student Portal Stage D (App Entry Point, Isolation & Error vs Empty St
 
     await waitFor(() => {
       expect(screen.getByTestId('student-card-code').textContent).toBe('ET-S2');
-      expect(screen.getByText('08:25')).toBeDefined();
+      expect(screen.getByText('8:25 AM')).toBeDefined();
     });
 
     // Late RPC response from Student One arrives now -> MUST BE IGNORED

@@ -14,7 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePreferences } from '../contexts/preferencesState';
-import { formatCairoDateTime } from '../services/portalPayloadValidation';
+import { formatCairoDateTime, formatCairoTime12Hour } from '../services/portalPayloadValidation';
 import {
   examService,
   type StudentExamAttemptPayload,
@@ -134,18 +134,11 @@ function computeRemainingSeconds(
   return Math.max(0, fallbackMinutes * 60);
 }
 
-function formatCairoClockHHMM(isoString: string | null): string | null {
-  if (!isoString) return null;
-  const formatted = formatCairoDateTime(isoString);
-  const match = /\s(\d{2}:\d{2})$/.exec(formatted);
-  return match ? match[1] : null;
-}
-
 export const StudentExamsAndMaterialsPanel: React.FC<StudentExamsAndMaterialsPanelProps> = ({
   disabled = false,
   onExamSubmitted,
 }) => {
-  const { t } = usePreferences();
+  const { language, t } = usePreferences();
 
   const [exams, setExams] = useState<StudentExamSummary[]>([]);
   const [examsLoading, setExamsLoading] = useState(true);
@@ -796,7 +789,7 @@ export const StudentExamsAndMaterialsPanel: React.FC<StudentExamsAndMaterialsPan
     window.open(res.data.signedUrl, '_blank', 'noopener,noreferrer');
   };
 
-  const savedClock = formatCairoClockHHMM(lastSavedAt);
+  const savedClock = lastSavedAt ? formatCairoTime12Hour(lastSavedAt, language) : null;
 
   return (
     <div className="space-y-6">
@@ -897,7 +890,7 @@ export const StudentExamsAndMaterialsPanel: React.FC<StudentExamsAndMaterialsPan
                     <p className="text-xs text-[#64748B] dark:text-slate-400">
                       <Clock className="w-3 h-3 inline me-1" />
                       {exam.duration_minutes}m · {exam.question_count} · {exam.total_points} pts ·{' '}
-                      {formatCairoDateTime(exam.starts_at)} → {formatCairoDateTime(exam.ends_at)}
+                      {formatCairoDateTime(exam.starts_at, language)} → {formatCairoDateTime(exam.ends_at, language)}
                     </p>
                   </div>
 

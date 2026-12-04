@@ -338,7 +338,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       </span>
                       <span className="inline-flex items-center gap-1 text-[10px] text-[#64748B] dark:text-slate-400">
                         <Clock className="w-3 h-3" />
-                        {formatCairoDateTime(item.created_at)}
+                        {formatCairoDateTime(item.created_at, language)}
                       </span>
                     </div>
 

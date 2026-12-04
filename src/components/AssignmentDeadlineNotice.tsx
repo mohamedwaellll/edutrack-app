@@ -12,7 +12,7 @@ interface DeadlineEntry {
 }
 
 export function AssignmentDeadlineNotice({ assignments }: { assignments: readonly DeadlineEntry[] }) {
-  const { t } = usePreferences();
+  const { language, t } = usePreferences();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export function AssignmentDeadlineNotice({ assignments }: { assignments: readonl
           <li key={assignment.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span className="min-w-0 break-words">{assignment.title}</span>
             <time dateTime={assignment.due_at} dir="ltr" className="font-mono tabular-nums">
-              {formatCairoDateTime(assignment.due_at)}
+              {formatCairoDateTime(assignment.due_at, language)}
             </time>
           </li>
         ))}

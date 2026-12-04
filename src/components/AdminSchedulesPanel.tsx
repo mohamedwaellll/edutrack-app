@@ -25,6 +25,7 @@ import {
   type RoomRecord,
 } from '../services/scheduleService';
 import type { GroupClass } from '../types/database';
+import { formatTime12Hour, formatTimeRange12Hour } from '../services/portalPayloadValidation';
 
 const DAY_KEYS: { value: number; key: TranslationKey }[] = [
   { value: 0, key: 'daySunday' },
@@ -458,7 +459,7 @@ export const AdminSchedulesPanel: React.FC<AdminSchedulesPanelProps> = ({
                       {getDayLabel(session.day_of_week)}
                     </span>
                     <span dir="ltr" className="text-xs font-mono font-bold text-[#17213B] dark:text-white">
-                      {session.start_time} - {session.end_time}
+                      {formatTimeRange12Hour(session.start_time, session.end_time, language)}
                     </span>
                     <span className="text-sm font-bold text-[#17213B] dark:text-white">
                       {session.group_name}
@@ -537,7 +538,7 @@ export const AdminSchedulesPanel: React.FC<AdminSchedulesPanelProps> = ({
               setExtendSession(null);
               setActionMessage(
                 t('extendSessionSuccessToast')
-                  .replace('{time}', res.data.new_end_time.slice(0, 5))
+                  .replace('{time}', formatTime12Hour(res.data.new_end_time, language))
                   .replace('{count}', String(res.data.notified_parents))
               );
               onDataChanged?.();
@@ -561,7 +562,9 @@ export const AdminSchedulesPanel: React.FC<AdminSchedulesPanelProps> = ({
 
             <div className="text-xs text-[#64748B] dark:text-slate-300">
               <span className="font-bold text-[#17213B] dark:text-white">{extendSession.group_name}</span>{' '}
-              ({extendSession.start_time.slice(0, 5)} – {extendSession.end_time.slice(0, 5)})
+              <span dir="ltr" className="font-mono">
+                ({formatTimeRange12Hour(extendSession.start_time, extendSession.end_time, language)})
+              </span>
             </div>
 
             {extendError && (
@@ -586,9 +589,16 @@ export const AdminSchedulesPanel: React.FC<AdminSchedulesPanelProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-[#475569] dark:text-slate-300 mb-1">
-                {t('extendSessionNewEndTimeLabel')}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-[11px] font-bold text-[#475569] dark:text-slate-300">
+                  {t('extendSessionNewEndTimeLabel')}
+                </label>
+                {extendEndTime && (
+                  <span dir="ltr" className="font-mono text-[11px] font-bold text-[#174E50] dark:text-teal-300">
+                    {formatTime12Hour(extendEndTime, language)}
+                  </span>
+                )}
+              </div>
               <input
                 type="time"
                 required
@@ -847,9 +857,16 @@ export const AdminSchedulesPanel: React.FC<AdminSchedulesPanelProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-[#64748B] dark:text-slate-300 mb-1" htmlFor="sessionStartInput">
-                    {t('sessionStartTimeLabel')}
-                  </label>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label className="block font-semibold text-[#64748B] dark:text-slate-300" htmlFor="sessionStartInput">
+                      {t('sessionStartTimeLabel')}
+                    </label>
+                    {sessionStart && (
+                      <span dir="ltr" className="font-mono text-[10px] font-bold text-[#174E50] dark:text-teal-300">
+                        {formatTime12Hour(sessionStart, language)}
+                      </span>
+                    )}
+                  </div>
                   <input
                     id="sessionStartInput"
                     type="time"
@@ -860,9 +877,16 @@ export const AdminSchedulesPanel: React.FC<AdminSchedulesPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-[#64748B] dark:text-slate-300 mb-1" htmlFor="sessionEndInput">
-                    {t('sessionEndTimeLabel')}
-                  </label>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label className="block font-semibold text-[#64748B] dark:text-slate-300" htmlFor="sessionEndInput">
+                      {t('sessionEndTimeLabel')}
+                    </label>
+                    {sessionEnd && (
+                      <span dir="ltr" className="font-mono text-[10px] font-bold text-[#174E50] dark:text-teal-300">
+                        {formatTime12Hour(sessionEnd, language)}
+                      </span>
+                    )}
+                  </div>
                   <input
                     id="sessionEndInput"
                     type="time"

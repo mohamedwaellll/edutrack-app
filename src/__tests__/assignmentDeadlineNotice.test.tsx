@@ -27,8 +27,8 @@ describe('AssignmentDeadlineNotice', () => {
     const reminders = screen.getByRole('region', { name: /due within 48 hours/i });
     const published = within(reminders).getAllByRole('listitem');
     expect(published.map((item) => item.textContent)).toEqual([
-      'Tonight2026-11-24 18:30',
-      'Tomorrow2026-11-25 19:15',
+      'Tonight2026-11-24 6:30 PM',
+      'Tomorrow2026-11-25 7:15 PM',
     ]);
   });
 });

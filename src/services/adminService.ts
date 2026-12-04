@@ -473,7 +473,11 @@ export const adminService = {
         id: act.id,
         title: act.title,
         description: act.description,
-        timestamp: new Date(act.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        timestamp: new Date(act.created_at).toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        }),
         type: act.type,
       }));
 

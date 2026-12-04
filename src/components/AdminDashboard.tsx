@@ -59,6 +59,11 @@ import {
 } from '../services/accountLinkingService';
 import { groupRequestsService } from '../services/groupRequestsService';
 import {
+  formatScheduleText12Hour,
+  formatTime12Hour,
+  formatTimeRange12Hour,
+} from '../services/portalPayloadValidation';
+import {
   computeWeeklyHours,
   extractScheduleConflictCode,
   scheduleService,
@@ -2261,7 +2266,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </span>
                           </td>
                           <td className="py-3.5 px-4 text-[#7B8794] dark:text-slate-400 font-mono text-[11px]">
-                            {item.check_in_time}
+                            {item.check_in_time ? formatTime12Hour(item.check_in_time, language) : '—'}
                           </td>
                         </tr>
                       ))}
@@ -2893,15 +2898,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       <span className="font-semibold">
                                         {t(SCHEDULE_DAY_KEYS[sess.day_of_week] ?? 'daySunday')}
                                       </span>
-                                      <span className="font-mono text-[#64748B] dark:text-slate-400">
-                                        {sess.start_time}–{sess.end_time}
+                                      <span dir="ltr" className="font-mono text-[#64748B] dark:text-slate-400">
+                                        {formatTimeRange12Hour(sess.start_time, sess.end_time, language)}
                                       </span>
                                     </span>
                                   ))}
                                 </div>
                               ) : (
                                 <p className="text-[11px] text-[#7B8794] dark:text-slate-400">
-                                  {cls.schedule || t('noWeeklyScheduleYet')}
+                                  {cls.schedule ? formatScheduleText12Hour(cls.schedule, language) : t('noWeeklyScheduleYet')}
                                 </p>
                               )}
                             </div>
@@ -3484,7 +3489,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   </span>
                                 </td>
                                 <td className="py-3 px-4 font-mono text-xs text-[#7B8794] dark:text-slate-400 whitespace-nowrap">
-                                  {item.check_in_time ? item.check_in_time.slice(0, 5) : '—'}
+                                  {item.check_in_time ? formatTime12Hour(item.check_in_time, language) : '—'}
                                 </td>
                                 <td className="py-3 px-4 text-end">
                                   <div className="inline-flex items-center gap-1.5 justify-end">
@@ -3585,7 +3590,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </span>
                               </td>
                               <td className="py-2.5 px-4 font-mono text-[11px]">{item.date}</td>
-                              <td className="py-2.5 px-4 font-mono text-[11px]">{item.check_in_time}</td>
+                              <td className="py-2.5 px-4 font-mono text-[11px]">
+                                {item.check_in_time && item.check_in_time !== '-'
+                                  ? formatTime12Hour(item.check_in_time, language)
+                                  : item.check_in_time || '—'}
+                              </td>
                               <td className="py-2.5 px-4 font-mono text-[11px] text-[#7B8794] dark:text-slate-400">
                                 {translateAttendanceMethod(language, item.method)}
                               </td>
@@ -4335,12 +4344,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
 
                         <div>
-                          <label
-                            htmlFor={`create-session-start-${idx}`}
-                            className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400 mb-0.5"
-                          >
-                            {t('sessionStartLabel')}
-                          </label>
+                          <div className="flex items-center justify-between gap-1 mb-0.5">
+                            <label
+                              htmlFor={`create-session-start-${idx}`}
+                              className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400"
+                            >
+                              {t('sessionStartLabel')}
+                            </label>
+                            {sess.start_time && (
+                              <span dir="ltr" className="font-mono text-[10px] font-bold text-[#174E50] dark:text-teal-300">
+                                {formatTime12Hour(sess.start_time, language)}
+                              </span>
+                            )}
+                          </div>
                           <input
                             id={`create-session-start-${idx}`}
                             data-testid={`create-group-session-start-${idx}`}
@@ -4360,12 +4376,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
 
                         <div>
-                          <label
-                            htmlFor={`create-session-end-${idx}`}
-                            className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400 mb-0.5"
-                          >
-                            {t('sessionEndLabel')}
-                          </label>
+                          <div className="flex items-center justify-between gap-1 mb-0.5">
+                            <label
+                              htmlFor={`create-session-end-${idx}`}
+                              className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400"
+                            >
+                              {t('sessionEndLabel')}
+                            </label>
+                            {sess.end_time && (
+                              <span dir="ltr" className="font-mono text-[10px] font-bold text-[#174E50] dark:text-teal-300">
+                                {formatTime12Hour(sess.end_time, language)}
+                              </span>
+                            )}
+                          </div>
                           <input
                             id={`create-session-end-${idx}`}
                             data-testid={`create-group-session-end-${idx}`}

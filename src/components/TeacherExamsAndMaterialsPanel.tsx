@@ -41,7 +41,7 @@ export const TeacherExamsAndMaterialsPanel: React.FC<TeacherExamsAndMaterialsPan
   groupName,
   disabled = false,
 }) => {
-  const { t } = usePreferences();
+  const { language, t } = usePreferences();
 
   const [subTab, setSubTab] = useState<'exams' | 'materials'>('exams');
 
@@ -413,8 +413,8 @@ export const TeacherExamsAndMaterialsPanel: React.FC<TeacherExamsAndMaterialsPan
                     </div>
                     <p className="text-xs text-[#64748B] dark:text-slate-400">
                       <Clock className="w-3 h-3 inline me-1" />
-                      {exam.duration_minutes}m · {formatCairoDateTime(exam.starts_at)} →{' '}
-                      {formatCairoDateTime(exam.ends_at)}
+                      {exam.duration_minutes}m · {formatCairoDateTime(exam.starts_at, language)} →{' '}
+                      {formatCairoDateTime(exam.ends_at, language)}
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
                       {t('examSubmittedBadge')}: {exam.submitted_count}

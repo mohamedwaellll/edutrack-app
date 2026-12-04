@@ -312,7 +312,7 @@ const ScopedGroupDiscussionChat: React.FC<GroupDiscussionChatProps> = ({
                   dir="ltr"
                   className="text-[11px] font-mono text-[#64748B] dark:text-slate-400"
                 >
-                  {formatCairoDateTime(msg.created_at)}
+                  {formatCairoDateTime(msg.created_at, language)}
                 </span>
               </div>
               <p className="text-xs text-[#26334A] dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">

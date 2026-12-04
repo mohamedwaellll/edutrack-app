@@ -35,7 +35,7 @@ export const CommunicationCenterPanel: React.FC<CommunicationCenterPanelProps> =
   groups = [],
   disabled = false,
 }) => {
-  const { t } = usePreferences();
+  const { language, t } = usePreferences();
   const [subTab, setSubTab] = useState<'announcements' | 'messages'>('announcements');
 
   // Announcements state
@@ -507,7 +507,7 @@ export const CommunicationCenterPanel: React.FC<CommunicationCenterPanelProps> =
                     <div className="flex items-center gap-2 text-[11px] text-[#64748B] dark:text-slate-400">
                       <span>{item.author_name}</span>
                       <span>&bull;</span>
-                      <span>{formatCairoDateTime(item.created_at)}</span>
+                      <span>{formatCairoDateTime(item.created_at, language)}</span>
                       {item.can_delete && (
                         <button
                           type="button"
@@ -661,7 +661,7 @@ export const CommunicationCenterPanel: React.FC<CommunicationCenterPanelProps> =
                         >
                           <div className="flex items-center justify-between gap-3 text-[10px] opacity-80">
                             <span className="font-bold">{msg.sender_name}</span>
-                            <span>{formatCairoDateTime(msg.created_at)}</span>
+                            <span>{formatCairoDateTime(msg.created_at, language)}</span>
                           </div>
                           {msg.body && <p className="whitespace-pre-wrap">{msg.body}</p>}
                           {msg.has_attachment && msg.attachment_file_name && (

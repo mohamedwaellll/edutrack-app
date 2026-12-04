@@ -222,7 +222,7 @@ export const AdminGroupRequestsPanel: React.FC<AdminGroupRequestsPanelProps> = (
                     </div>
                     <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1 flex items-center gap-1.5">
                       <Clock className="w-3 h-3" />
-                      <span>{formatCairoDateTime(req.created_at)}</span>
+                      <span>{formatCairoDateTime(req.created_at, language)}</span>
                     </div>
                   </div>
 

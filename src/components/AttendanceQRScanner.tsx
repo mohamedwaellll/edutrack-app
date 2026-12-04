@@ -18,6 +18,7 @@ import { GroupClass } from '../types/database';
 import { useOptionalAuth } from '../contexts/authState';
 import { usePreferences } from '../contexts/preferencesState';
 import { translateAttendanceStatus, TranslationKey } from '../i18n/translations';
+import { formatCairoTime12Hour, formatTime12Hour } from '../services/portalPayloadValidation';
 
 type ScannedAttendanceMeta = NonNullable<QRAttendanceResult['attendance']> & {
   student_name?: string;
@@ -185,13 +186,17 @@ export const AttendanceQRScanner: React.FC<AttendanceQRScannerProps> = ({
         } else if (outcome) {
           const att = outcome.attendance as ScannedAttendanceMeta | undefined;
 
+          const formattedTime = att?.check_in_time
+            ? formatTime12Hour(att.check_in_time, language)
+            : undefined;
+
           setLastScanResult({
             success: outcome.success,
             code: outcome.code,
             message: outcome.message,
             studentName: att?.student_name,
             studentCode: att?.student_code,
-            checkInTime: att?.check_in_time,
+            checkInTime: formattedTime,
             status: att?.status,
           });
 
@@ -200,9 +205,7 @@ export const AttendanceQRScanner: React.FC<AttendanceQRScannerProps> = ({
             studentName: att?.student_name || 'Student',
             studentCode: att?.student_code || token.slice(0, 10),
             status: att?.status || (outcome.success ? 'Present' : 'Failed'),
-            time:
-              att?.check_in_time ||
-              new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+            time: formattedTime || formatCairoTime12Hour(new Date().toISOString(), language),
             resultCode: outcome.code,
             isSuccess: outcome.success,
             message: outcome.message,
@@ -225,7 +228,7 @@ export const AttendanceQRScanner: React.FC<AttendanceQRScannerProps> = ({
         isExecutingRef.current = false;
       }
     },
-    [selectedGroupId, onAttendanceRecorded, onScanQr, t]
+    [language, selectedGroupId, onAttendanceRecorded, onScanQr, t]
   );
 
   const scanCurrentVideoFrame = useCallback(() => {

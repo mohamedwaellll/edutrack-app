@@ -26,7 +26,7 @@ import {
 import { formatStatusReasonCategoryLabel, formatSubjectLabel } from '../constants/academicCatalog';
 import { formatAttachmentSize, validateAssignmentPdfFile } from '../services/assignmentAttachmentService';
 import { studentPortalService, StudentPortalData } from '../services/studentPortalService';
-import { formatCairoDateTime, type AssignmentItem } from '../services/portalPayloadValidation';
+import { formatCairoDateTime, formatTime12Hour, type AssignmentItem } from '../services/portalPayloadValidation';
 import { BrandMark } from './BrandMark';
 import { DisplayControls } from './DisplayControls';
 import { AssignmentDueCalendar } from './AssignmentDueCalendar';
@@ -1107,7 +1107,7 @@ export const StudentPortal: React.FC = () => {
                                 </span>
                               </td>
                               <td className="py-2.5 font-mono text-[#64748B] dark:text-slate-300">
-                                <div>{att.check_in_time || '—'}</div>
+                                <div>{att.check_in_time ? formatTime12Hour(att.check_in_time, language) : '—'}</div>
                                 {lateMinutes !== null && (
                                   <div
                                     data-testid={`student-late-minutes-${att.id}`}
@@ -1355,7 +1355,7 @@ export const StudentPortal: React.FC = () => {
                               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-[#E6E8E2] dark:border-slate-700 text-[11px] font-mono font-semibold text-[#174E50] dark:text-teal-300"
                             >
                               <Clock className="w-3 h-3" />
-                              {formatCairoDateTime(a.due_at)}
+                              {formatCairoDateTime(a.due_at, language)}
                             </span>
                           </div>
                         </div>
@@ -1425,7 +1425,7 @@ export const StudentPortal: React.FC = () => {
                                 {t('assignmentSavedAnswerLabel')}
                               </span>
                               <span dir="ltr" className="font-mono">
-                                {t('assignmentLastSubmittedLabel')}: {formatCairoDateTime(a.submission.updated_at)}
+                                {t('assignmentLastSubmittedLabel')}: {formatCairoDateTime(a.submission.updated_at, language)}
                               </span>
                             </div>
                             {a.submission.answer_text && (
@@ -1801,7 +1801,7 @@ export const StudentPortal: React.FC = () => {
                                   {conflictAssignmentById[a.id].instructions}
                                 </div>
                                 <div dir="ltr" className="font-mono">
-                                  {formatCairoDateTime(conflictAssignmentById[a.id].due_at)}
+                                  {formatCairoDateTime(conflictAssignmentById[a.id].due_at, language)}
                                 </div>
                               </div>
                             )}

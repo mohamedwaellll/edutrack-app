@@ -52,6 +52,8 @@ import { CommunicationCenterPanel } from './CommunicationCenterPanel';
 import {
   cairoDateTimeLocalToIso,
   formatCairoDateTime,
+  formatTime12Hour,
+  formatTimeRange12Hour,
   isoToCairoDateTimeLocal,
   type AssignmentItem,
   type AssignmentMcqQuestion,
@@ -1321,7 +1323,7 @@ export const TeacherPortal: React.FC = () => {
       )
     : [];
   const sessionRangeText = todayGroupSessions
-    .map((s) => `${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}`)
+    .map((s) => formatTimeRange12Hour(s.start_time, s.end_time, language))
     .join(', ');
   const hasActiveSessionNow = todayGroupSessions.some((s) => {
     const startM = parseSessionHHMM(s.start_time) - 30;
@@ -1917,7 +1919,7 @@ export const TeacherPortal: React.FC = () => {
                               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-[#E6E8E2] dark:border-slate-700 text-[11px] font-mono font-semibold text-[#174E50] dark:text-teal-300"
                             >
                               <Clock className="w-3 h-3" />
-                              {formatCairoDateTime(a.due_at)}
+                              {formatCairoDateTime(a.due_at, language)}
                             </span>
                           </div>
                           <p className="text-xs text-[#26334A] dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
@@ -2156,7 +2158,7 @@ export const TeacherPortal: React.FC = () => {
                                 </p>
                                 <p className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5">
                                   {translateAttendanceStatus(language, item.status)}
-                                  {item.check_in_time ? ` · ${item.check_in_time}` : ''}
+                                  {item.check_in_time ? ` · ${formatTime12Hour(item.check_in_time, language)}` : ''}
                                 </p>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -3303,7 +3305,7 @@ export const TeacherPortal: React.FC = () => {
                   <div>
                     <span className="font-semibold">{editConflictAssignment.title}</span> —{' '}
                     <span dir="ltr" className="font-mono">
-                      {formatCairoDateTime(editConflictAssignment.due_at)}
+                      {formatCairoDateTime(editConflictAssignment.due_at, language)}
                     </span>
                   </div>
                   <div className="whitespace-pre-wrap text-amber-800 dark:text-amber-300">
@@ -3570,7 +3572,7 @@ export const TeacherPortal: React.FC = () => {
                 <Clock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>
                   {t('gradingAvailableAfterDue', {
-                    dueAt: formatCairoDateTime(submissionsDueAt || submissionsAssignment.due_at),
+                    dueAt: formatCairoDateTime(submissionsDueAt || submissionsAssignment.due_at, language),
                   })}
                 </span>
               </div>
@@ -3625,7 +3627,7 @@ export const TeacherPortal: React.FC = () => {
                           )}
                         </div>
                         <span dir="ltr" className="font-mono text-[11px] text-[#64748B] dark:text-slate-400">
-                          {formatCairoDateTime(sub.updated_at)}
+                          {formatCairoDateTime(sub.updated_at, language)}
                         </span>
                       </div>
 

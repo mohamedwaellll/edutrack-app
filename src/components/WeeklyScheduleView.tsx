@@ -3,6 +3,7 @@ import { Bell, CalendarClock, Clock, MapPin, RefreshCw, AlertCircle, UserCheck }
 import { usePreferences } from '../contexts/preferencesState';
 import type { TranslationKey } from '../i18n/translations';
 import { getNextUpcomingSession, type ClassSessionRecord } from '../services/scheduleService';
+import { formatTimeRange12Hour } from '../services/portalPayloadValidation';
 
 const DAY_KEY_MAP: Record<number, TranslationKey> = {
   0: 'daySunday',
@@ -33,7 +34,7 @@ export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({
   hideTeacherName = false,
   testIdPrefix = 'weekly-schedule',
 }) => {
-  const { t } = usePreferences();
+  const { language, t } = usePreferences();
 
   const nextUpcoming = useMemo(() => getNextUpcomingSession(sessions), [sessions]);
 
@@ -124,7 +125,7 @@ export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({
               <p className="text-xs text-[#26334A] dark:text-slate-300 mt-0.5">
                 {t(DAY_KEY_MAP[nextUpcoming.session.day_of_week] ?? 'daySunday')} ·{' '}
                 <span dir="ltr" className="font-mono font-semibold">
-                  {nextUpcoming.session.start_time} - {nextUpcoming.session.end_time}
+                  {formatTimeRange12Hour(nextUpcoming.session.start_time, nextUpcoming.session.end_time, language)}
                 </span>{' '}
                 · {nextUpcoming.session.room_name}
               </p>
@@ -174,7 +175,7 @@ export const WeeklyScheduleView: React.FC<WeeklyScheduleViewProps> = ({
                         className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-[#F8F7F2] dark:bg-slate-800 text-[#174E50] dark:text-teal-300"
                       >
                         <Clock className="w-3 h-3" />
-                        {session.start_time} - {session.end_time}
+                        {formatTimeRange12Hour(session.start_time, session.end_time, language)}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#64748B] dark:text-slate-400">

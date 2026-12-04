@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { usePreferences } from '../contexts/preferencesState';
-import { formatCairoDateTime } from '../services/portalPayloadValidation';
+import { formatCairoDateTime, formatCairoDateTime24 } from '../services/portalPayloadValidation';
 
 export interface CalendarAssignmentEntry {
   id: string;
@@ -22,7 +22,7 @@ interface YearMonth {
 }
 
 function getCairoDateKey(isoString: string): string | null {
-  const formatted = formatCairoDateTime(isoString);
+  const formatted = formatCairoDateTime24(isoString);
   return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(formatted) ? formatted.slice(0, 10) : null;
 }
 
@@ -261,7 +261,7 @@ export const AssignmentDueCalendar: React.FC<AssignmentDueCalendarProps> = ({
                     className="inline-flex items-center gap-1 text-[11px] font-mono text-[#64748B] dark:text-slate-400"
                   >
                     <Clock className="w-3 h-3 shrink-0" />
-                    <span>{formatCairoDateTime(item.due_at)}</span>
+                    <span>{formatCairoDateTime(item.due_at, language)}</span>
                   </div>
                 </div>
                 <span

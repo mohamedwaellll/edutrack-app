@@ -9,6 +9,7 @@ import path from 'path';
 import App from '../App';
 import { supabase } from '../lib/supabaseClient';
 import * as supabaseClientModule from '../lib/supabaseClient';
+import { formatTime12Hour } from '../services/portalPayloadValidation';
 
 global.ResizeObserver = class ResizeObserver {
   observe() {}
@@ -792,7 +793,7 @@ describe('Stage F End-to-End Demo Rehearsal (Isolated PGlite DB + Full 4-Role Fl
       expect(screen.getByText('Midterm Physics Check')).toBeDefined();
       expect(screen.getByText('18 / 20')).toBeDefined();
       expect(screen.getByText('Present')).toBeDefined();
-      expect(screen.getByText(savedCheckIn)).toBeDefined();
+      expect(screen.getByText(formatTime12Hour(savedCheckIn, 'en'))).toBeDefined();
     });
     expect(document.body.textContent).not.toContain('Internal staff note: needs practice on optics lab');
     expect(document.body.textContent).not.toContain('Parent visible note: Strong mastery in mechanics');
@@ -816,7 +817,7 @@ describe('Stage F End-to-End Demo Rehearsal (Isolated PGlite DB + Full 4-Role Fl
     await waitFor(() => {
       expect(screen.getByTestId('parent-child-code').textContent).toBe('ET-F-101');
       expect(screen.getByText('Present')).toBeDefined();
-      expect(screen.getByText(`Check-in: ${savedCheckIn}`)).toBeDefined();
+      expect(screen.getByText(`Check-in: ${formatTime12Hour(savedCheckIn, 'en')}`)).toBeDefined();
       expect(screen.getByText('Midterm Physics Check')).toBeDefined();
       expect(screen.getByText('18 / 20')).toBeDefined();
       expect(screen.getByText('Parent visible note: Strong mastery in mechanics')).toBeDefined();

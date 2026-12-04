@@ -201,7 +201,7 @@ describe('Assignments Phase 1 End-to-End App Entry Flow', () => {
 
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(getAssignmentsSpy).toHaveBeenCalledTimes(3);
-    expect(screen.getByTestId('teacher-assignment-card-assign-1').textContent).toContain('2026-12-20 18:30');
+    expect(screen.getByTestId('teacher-assignment-card-assign-1').textContent).toContain('2026-12-20 6:30 م');
   });
 
   it('2. Student portal displays group assignments in Cairo time, and distinguishes empty and retryable error states', async () => {
@@ -261,7 +261,7 @@ describe('Assignments Phase 1 End-to-End App Entry Flow', () => {
     expect(cardText).toContain('واجب الحركة');
     expect(cardText).toContain('Physics Group F1');
     expect(cardText).toContain('حل مسائل السرعة والتسارع');
-    expect(cardText).toContain('2026-12-20 18:30');
+    expect(cardText).toContain('2026-12-20 6:30 PM');
     expect(getStudentAssignmentsSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -450,7 +450,7 @@ describe('Assignments Phase 1 End-to-End App Entry Flow', () => {
     expect(itemText).toContain('Youssef Tariq');
     expect(itemText).toContain('ET-F-101');
     expect(itemText).toContain('مثال: 100م في 10ث');
-    expect(itemText).toContain('2026-11-24 02:15');
+    expect(itemText).toContain('2026-11-24 2:15 AM');
   });
 
   it('5. Teacher sees pre-due notice, grades 18/20 after due, handles two-tab conflict with latest grade, and retries read-only refresh on list failure', async () => {
@@ -1506,7 +1506,7 @@ describe('Assignments Phase 1 End-to-End App Entry Flow', () => {
     await user.click(screen.getByTestId('student-calendar-day-2099-12-01'));
     const dec1Details = screen.getByTestId('student-calendar-item-assign-midnight').textContent || '';
     expect(dec1Details).toContain('Cairo Midnight Lab');
-    expect(dec1Details).toContain('2099-12-01 00:30');
+    expect(dec1Details).toContain('2099-12-01 12:30 AM');
     expect(dec1Details).toContain('Not submitted');
 
     // Prev month -> November 2099 has NO marker on Nov 30

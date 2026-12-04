@@ -185,7 +185,7 @@ describe('Parent Portal Stage E (App Entry Point, Child Switch, Validation & Rev
     expect(screen.getByText('Linear Algebra Quiz')).toBeDefined();
     expect(screen.getByText('18 / 20')).toBeDefined();
     expect(screen.getByText('Present')).toBeDefined();
-    expect(screen.getByText('Check-in: 08:10')).toBeDefined();
+    expect(screen.getByText('Check-in: 8:10 AM')).toBeDefined();
     expect(screen.getByText('Ms. Nadia')).toBeDefined();
     expect(screen.getByText('Great progress in Algebra')).toBeDefined();
 

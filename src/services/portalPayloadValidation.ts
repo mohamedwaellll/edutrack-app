@@ -553,7 +553,7 @@ export function validateTeacherAssignmentSubmissions(
   return { data: items, error: null };
 }
 
-export function formatCairoDateTime(isoString: string): string {
+export function formatCairoDateTime24(isoString: string): string {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) {
     return isoString;
@@ -574,8 +574,77 @@ export function formatCairoDateTime(isoString: string): string {
   return `${getPart('year')}-${getPart('month')}-${getPart('day')} ${hour}:${getPart('minute')}`;
 }
 
+export function formatTime12Hour(
+  timeStr: string | null | undefined,
+  lang: 'en' | 'ar' = 'en'
+): string {
+  if (!timeStr) return '';
+  const trimmed = timeStr.trim();
+  if (!trimmed) return '';
+
+  const already12Match = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM|am|pm|ص|م)$/i.exec(trimmed);
+  if (already12Match) {
+    const h = Number(already12Match[1]);
+    const mm = already12Match[2];
+    const token = already12Match[3].toUpperCase();
+    const isPm = token === 'PM' || token === 'م';
+    const hour12 = h % 12 === 0 ? 12 : h % 12;
+    const suffix = lang === 'ar' ? (isPm ? 'م' : 'ص') : isPm ? 'PM' : 'AM';
+    return `${hour12}:${mm} ${suffix}`;
+  }
+
+  const match24 = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(trimmed);
+  if (!match24) return trimmed;
+  const h = Number(match24[1]);
+  const m = Number(match24[2]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return trimmed;
+  }
+  const isPm = h >= 12;
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  const suffix = lang === 'ar' ? (isPm ? 'م' : 'ص') : isPm ? 'PM' : 'AM';
+  return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function formatTimeRange12Hour(
+  startTime: string | null | undefined,
+  endTime: string | null | undefined,
+  lang: 'en' | 'ar' = 'en'
+): string {
+  const start = formatTime12Hour(startTime, lang);
+  const end = formatTime12Hour(endTime, lang);
+  if (start && end) return `${start} - ${end}`;
+  return start || end;
+}
+
+export function formatScheduleText12Hour(
+  scheduleText: string | null | undefined,
+  lang: 'en' | 'ar' = 'en'
+): string {
+  if (!scheduleText) return '';
+  const replaced = scheduleText.replace(
+    /(?<!\d)(\d{1,2}:\d{2})(?::\d{2})?(?!\s*(?:AM|PM|am|pm|ص|م))(?!\d)/g,
+    (match) => formatTime12Hour(match, lang)
+  );
+  return replaced.replace(/(\b(?:AM|PM|ص|م))\s*[-–]\s*/g, '$1 - ');
+}
+
+export function formatCairoTime12Hour(isoString: string, lang: 'en' | 'ar' = 'en'): string {
+  const formatted24 = formatCairoDateTime24(isoString);
+  const match = /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})$/.exec(formatted24);
+  if (!match) return formatted24;
+  return formatTime12Hour(match[1], lang);
+}
+
+export function formatCairoDateTime(isoString: string, lang: 'en' | 'ar' = 'en'): string {
+  const formatted24 = formatCairoDateTime24(isoString);
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(formatted24);
+  if (!match) return formatted24;
+  return `${match[1]} ${formatTime12Hour(match[2], lang)}`;
+}
+
 export function isoToCairoDateTimeLocal(isoString: string): string {
-  const formatted = formatCairoDateTime(isoString);
+  const formatted = formatCairoDateTime24(isoString);
   return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(formatted) ? formatted.replace(' ', 'T') : '';
 }
 

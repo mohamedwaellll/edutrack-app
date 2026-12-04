@@ -27,7 +27,7 @@ import {
   translateStudentStatus,
 } from '../i18n/translations';
 import { formatStatusReasonCategoryLabel, formatSubjectLabel } from '../constants/academicCatalog';
-import { formatCairoDateTime } from '../services/portalPayloadValidation';
+import { formatCairoDateTime, formatTime12Hour } from '../services/portalPayloadValidation';
 import {
   parentPortalService,
   ParentChildAssignmentItem,
@@ -927,7 +927,7 @@ export const ParentPortal: React.FC = () => {
                                 <div className="text-[11px] text-[#7B8794] dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
                                   <span>
                                     {item.check_in_time
-                                      ? t('checkInPrefix', { time: item.check_in_time })
+                                      ? t('checkInPrefix', { time: formatTime12Hour(item.check_in_time, language) })
                                       : t('noCheckInRecorded')}
                                   </span>
                                   {lateMinutes !== null && (
@@ -1156,7 +1156,7 @@ export const ParentPortal: React.FC = () => {
                                 className="inline-flex items-center gap-1 text-[11px] font-mono text-[#64748B] dark:text-slate-400"
                               >
                                 <Clock className="w-3 h-3 shrink-0" />
-                                <span>{formatCairoDateTime(item.due_at)}</span>
+                                <span>{formatCairoDateTime(item.due_at, language)}</span>
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2 shrink-0">

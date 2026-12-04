@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, ArrowRight, CalendarClock, GitCompare, Send } from 'lucide-react';
 import { usePreferences } from '../contexts/preferencesState';
 import { formatSubjectLabel, getNumericGradeLevel, normalizeAcademicSubject } from '../constants/academicCatalog';
+import { formatScheduleText12Hour } from '../services/portalPayloadValidation';
 import {
   groupRequestsService,
   type GroupRequestStatus,
@@ -350,7 +351,7 @@ export const StudentGroupRequestsPanel: React.FC<StudentGroupRequestsPanelProps>
                         {t('groupRequestSelectedScheduleLabel')}:
                       </span>
                       <span dir="ltr" className="font-mono text-[#174E50] dark:text-teal-300">
-                        {selectedTargetGroup.schedule}
+                        {formatScheduleText12Hour(selectedTargetGroup.schedule, language)}
                       </span>
                     </div>
                   )}
