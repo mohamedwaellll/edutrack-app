@@ -109,6 +109,8 @@ export const AdminSchedulesPanel: React.FC<AdminSchedulesPanelProps> = ({
           return t('conflictInactiveRoom');
         case 'ROOM_IN_USE':
           return t('conflictRoomInUse');
+        case 'CANNOT_DELETE_LAST_SESSION':
+          return t('conflictCannotDeleteLastSession');
         case 'EXTEND_TIME_MUST_BE_LATER':
           return t('extendSessionErrMustBeLater');
         default:

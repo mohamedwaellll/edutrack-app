@@ -84,6 +84,14 @@ export interface CreateStudentInput {
   status?: StudentStatus;
 }
 
+export interface CreateGroupSessionInput {
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  room_id?: string | null;
+  notes?: string | null;
+}
+
 export interface CreateGroupInput {
   name: string;
   grade_level: string;
@@ -93,6 +101,7 @@ export interface CreateGroupInput {
   capacity?: number;
   teacher_id?: string | null;
   schedule?: string | null;
+  sessions?: CreateGroupSessionInput[];
 }
 
 export interface UpdateGroupInput {

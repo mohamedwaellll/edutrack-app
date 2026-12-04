@@ -896,4 +896,85 @@ describe('adminService Contract & Business Logic (Unit Tests)', () => {
       }
     });
   });
+
+  describe('addClass mandatory weekly sessions validation & RPC', () => {
+    it('rejects empty sessions, invalid time bounds, and overlapping same-day sessions before calling RPC, and invokes admin_create_group_with_sessions when valid', async () => {
+      vi.spyOn(clientModule, 'isSupabaseConfigured').mockReturnValue(true);
+
+      const noSess = await adminService.addClass({
+        name: 'Physics Mon/Thu',
+        grade_level: 'Secondary 3',
+        capacity: 30,
+        sessions: [],
+      });
+      expect(noSess.data).toBeNull();
+      expect(noSess.code).toBe('GROUP_SCHEDULE_REQUIRED');
+
+      const badTime = await adminService.addClass({
+        name: 'Physics Mon/Thu',
+        grade_level: 'Secondary 3',
+        capacity: 30,
+        sessions: [{ day_of_week: 1, start_time: '18:00', end_time: '16:00' }],
+      });
+      expect(badTime.data).toBeNull();
+      expect(badTime.code).toBe('SESSION_TIME_INVALID');
+
+      const overlap = await adminService.addClass({
+        name: 'Physics Mon/Thu',
+        grade_level: 'Secondary 3',
+        capacity: 30,
+        sessions: [
+          { day_of_week: 1, start_time: '16:00', end_time: '18:00' },
+          { day_of_week: 1, start_time: '17:00', end_time: '19:00' },
+        ],
+      });
+      expect(overlap.data).toBeNull();
+      expect(overlap.code).toBe('GROUP_CONFLICT');
+
+      const roomId = '11111111-1111-4111-8111-111111111111';
+      const rpcSpy = vi.spyOn(clientModule.supabase, 'rpc').mockResolvedValue({
+        data: {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Physics Mon/Thu',
+          grade_level: 'Secondary 3',
+          subject: 'Physics',
+          room_id: roomId,
+          room: 'Hall A',
+          capacity: 30,
+          enrolled_count: 0,
+          teacher_id: null,
+          teacher_name: 'Unassigned',
+          schedule: 'Mon 16:00-18:00, Thu 16:00-18:00',
+          is_archived: false,
+          created_at: new Date().toISOString(),
+        },
+        error: null,
+      } as never);
+
+      const okRes = await adminService.addClass({
+        name: 'Physics Mon/Thu',
+        grade_level: 'Secondary 3',
+        subject: 'Physics',
+        room_id: roomId,
+        capacity: 30,
+        sessions: [
+          { day_of_week: 1, start_time: '16:00', end_time: '18:00', room_id: roomId },
+          { day_of_week: 4, start_time: '16:00', end_time: '18:00', room_id: roomId },
+        ],
+      });
+
+      expect(okRes.error).toBeNull();
+      expect(okRes.data?.schedule).toBe('Mon 16:00-18:00, Thu 16:00-18:00');
+      expect(rpcSpy).toHaveBeenCalledWith(
+        'admin_create_group_with_sessions',
+        expect.objectContaining({
+          p_name: 'Physics Mon/Thu',
+          p_sessions: [
+            expect.objectContaining({ day_of_week: 1, start_time: '16:00', end_time: '18:00', room_id: roomId }),
+            expect.objectContaining({ day_of_week: 4, start_time: '16:00', end_time: '18:00', room_id: roomId }),
+          ],
+        })
+      );
+    });
+  });
 });

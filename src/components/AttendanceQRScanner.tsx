@@ -57,6 +57,7 @@ const SCAN_CODE_KEY_MAP: Record<string, TranslationKey> = {
   EMPTY_TOKEN: 'qrCodeEmptyToken',
   SESSION_WINDOW_CLOSED: 'qrCodeSessionWindowClosed',
   NO_ACTIVE_SESSION: 'qrCodeNoActiveSession',
+  NO_GROUP_SCHEDULE: 'qrCodeNoGroupSchedule',
   ERROR: 'qrCodeError',
   NOT_FOUND: 'qrCodeNotFound',
 };

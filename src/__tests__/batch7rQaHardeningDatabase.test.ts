@@ -722,8 +722,11 @@ describe('Batch 7R Database Execution: QA Hardening Closure for All 5 Field Find
         db.query(`SELECT public.admin_unarchive_group($1::uuid) AS res;`, [ids.physGroupId])
       ).rejects.toThrow(/ROOM_CONFLICT/i);
 
-      // Remove Term 2 booking -> Physics 7R can now be restored cleanly with its historical schedule intact
-      await db.query(`SELECT public.admin_delete_class_session($1::uuid) AS res;`, [newSess.rows[0].res.id]);
+      // Move Term 2 booking to 18:00-20:00 -> Physics 7R can now be restored cleanly with its historical schedule intact
+      await db.query(
+        `SELECT public.admin_upsert_class_session($1::uuid, $2::uuid, $3::uuid, 0::smallint, '18:00'::time, '20:00'::time, 'Term 2 shifted') AS res;`,
+        [newSess.rows[0].res.id, newGroupId, roomId]
+      );
       const restoreOk = await db.query<{ res: { archived: boolean } }>(
         `SELECT public.admin_unarchive_group($1::uuid) AS res;`,
         [ids.physGroupId]

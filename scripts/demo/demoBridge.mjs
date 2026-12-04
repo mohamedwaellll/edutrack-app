@@ -70,6 +70,7 @@ const MIGRATIONS = [
   '20261202000004_edutrack_cairo_attendance_and_exam_time_bounds.sql',
   '20261202000005_edutrack_teacher_qr_session_window.sql',
   '20261204000001_edutrack_strict_teacher_attendance_session_lock.sql',
+  '20261204000002_edutrack_mandatory_group_schedule.sql',
 ];
 
 export const DEMO_USERS = {
@@ -1216,6 +1217,21 @@ const server = http.createServer(async (req, res) => {
             break;
           case 'admin_delete_class_session':
             q = await db.query(`SELECT public.admin_delete_class_session($1::uuid) AS res;`, [body.p_session_id]);
+            break;
+          case 'admin_create_group_with_sessions':
+            q = await db.query(
+              `SELECT public.admin_create_group_with_sessions($1::text, $2::text, $3::text, $4::uuid, $5::text, $6::integer, $7::uuid, $8::jsonb) AS res;`,
+              [
+                body.p_name ?? null,
+                body.p_grade_level ?? null,
+                body.p_subject ?? 'General',
+                body.p_room_id ?? null,
+                body.p_room ?? null,
+                body.p_capacity ?? 30,
+                body.p_teacher_id ?? null,
+                JSON.stringify(Array.isArray(body.p_sessions) ? body.p_sessions : []),
+              ]
+            );
             break;
           case 'get_teacher_weekly_schedule':
             q = await db.query(`SELECT public.get_teacher_weekly_schedule() AS res;`);

@@ -60,6 +60,7 @@ import {
 import { groupRequestsService } from '../services/groupRequestsService';
 import {
   computeWeeklyHours,
+  extractScheduleConflictCode,
   scheduleService,
   type ClassSessionRecord,
   type RoomRecord,
@@ -184,6 +185,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [parentLinksList, setParentLinksList] = useState<ParentStudentLink[]>([]);
   const [roomsList, setRoomsList] = useState<RoomRecord[]>([]);
   const [classSessionsList, setClassSessionsList] = useState<ClassSessionRecord[]>([]);
+  const [classSessionsLoaded, setClassSessionsLoaded] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [studentPage, setStudentPage] = useState(1);
 
@@ -216,6 +218,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newClassRoom, setNewClassRoom] = useState('Room 204');
   const [newClassCapacity, setNewClassCapacity] = useState(30);
   const [newClassTeacherId, setNewClassTeacherId] = useState('');
+  const [newClassSessions, setNewClassSessions] = useState<
+    Array<{ day_of_week: number; start_time: string; end_time: string; room_id: string }>
+  >([{ day_of_week: 1, start_time: '16:00', end_time: '18:00', room_id: '' }]);
 
   const [showAddTeacherModal, setShowAddTeacherModal] = useState(false);
   const [teacherSubmitting, setTeacherSubmitting] = useState(false);
@@ -362,7 +367,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
 
       if (res.error) {
-        setRosterError(res.error);
+        setRosterError(
+          res.error.includes('NO_GROUP_SCHEDULE') ? t('adminNoGroupScheduleBody') : res.error
+        );
       } else {
         setSuccessToast(null);
         setAttendanceToastStatus(status);
@@ -425,7 +432,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     ]).then(([roomsRes, sessionsRes]) => {
       if (!mountedRef.current) return;
       if (Array.isArray(roomsRes?.data)) setRoomsList(roomsRes.data);
-      if (Array.isArray(sessionsRes?.data)) setClassSessionsList(sessionsRes.data);
+      if (Array.isArray(sessionsRes?.data)) {
+        setClassSessionsList(sessionsRes.data);
+        setClassSessionsLoaded(true);
+      }
     });
   }, []);
 
@@ -756,7 +766,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setNewClassRoom(defaultRoom?.name ?? 'Room 204');
     setNewClassCapacity(defaultRoom?.capacity ?? 30);
     setNewClassTeacherId('');
+    setNewClassSessions([
+      {
+        day_of_week: 1,
+        start_time: '16:00',
+        end_time: '18:00',
+        room_id: defaultRoom?.id ?? '',
+      },
+    ]);
     setShowAddClassModal(true);
+  };
+
+  const handleAddDraftSessionRow = () => {
+    setNewClassSessions((prev) => {
+      const usedDays = new Set(prev.map((s) => s.day_of_week));
+      const preferredOrder = [4, 0, 2, 3, 6, 5, 1];
+      const nextDay =
+        preferredOrder.find((d) => !usedDays.has(d)) ??
+        (((prev[prev.length - 1]?.day_of_week ?? 0) + 3) % 7);
+      const last = prev[prev.length - 1];
+      return [
+        ...prev,
+        {
+          day_of_week: nextDay,
+          start_time: last?.start_time || '16:00',
+          end_time: last?.end_time || '18:00',
+          room_id: last?.room_id || newClassRoomId || '',
+        },
+      ];
+    });
   };
 
   const handleCreateClass = async (e: React.FormEvent) => {
@@ -798,6 +836,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return;
     }
 
+    if (!Array.isArray(newClassSessions) || newClassSessions.length === 0) {
+      setModalError(t('errGroupScheduleRequired'));
+      return;
+    }
+
+    const activeRooms = roomsList.filter((r) => r.is_active);
+    for (let i = 0; i < newClassSessions.length; i += 1) {
+      const sess = newClassSessions[i];
+      if (!sess.start_time || !sess.end_time || sess.end_time <= sess.start_time) {
+        setModalError(t('errSessionTimeInvalid'));
+        return;
+      }
+      if (activeRooms.length > 0 && !(sess.room_id || newClassRoomId)) {
+        setModalError(t('errSessionRoomRequired'));
+        return;
+      }
+      for (let j = i + 1; j < newClassSessions.length; j += 1) {
+        const other = newClassSessions[j];
+        if (
+          sess.day_of_week === other.day_of_week &&
+          sess.start_time < other.end_time &&
+          sess.end_time > other.start_time
+        ) {
+          setModalError(t('errSessionSelfOverlap'));
+          return;
+        }
+      }
+    }
+
     setModalSubmitting(true);
     const result = await adminService.addClass({
       name: trimmedName,
@@ -807,11 +874,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       capacity: parsedCapacity,
       teacher_id: newClassTeacherId || null,
       ...(newClassRoomId ? { room_id: newClassRoomId } : {}),
+      sessions: newClassSessions.map((sess) => ({
+        day_of_week: sess.day_of_week,
+        start_time: sess.start_time,
+        end_time: sess.end_time,
+        room_id: sess.room_id || newClassRoomId || null,
+      })),
     });
     setModalSubmitting(false);
 
     if (result.error) {
-      setModalError(result.error);
+      const errCode = result.code ?? extractScheduleConflictCode(result.error);
+      if (errCode === 'GROUP_SCHEDULE_REQUIRED') {
+        setModalError(t('errGroupScheduleRequired'));
+      } else if (errCode === 'SESSION_TIME_INVALID') {
+        setModalError(t('errSessionTimeInvalid'));
+      } else if (errCode === 'ROOM_REQUIRED') {
+        setModalError(t('errSessionRoomRequired'));
+      } else if (errCode === 'ROOM_CONFLICT') {
+        setModalError(t('conflictRoomOverlap'));
+      } else if (errCode === 'TEACHER_CONFLICT') {
+        setModalError(t('conflictTeacherOverlap'));
+      } else if (errCode === 'GROUP_CONFLICT') {
+        setModalError(t('conflictGroupOverlap'));
+      } else if (errCode === 'INACTIVE_ROOM') {
+        setModalError(t('conflictInactiveRoom'));
+      } else {
+        setModalError(result.error);
+      }
       return;
     }
 
@@ -1688,6 +1778,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const activeClassesList = classesList.filter((cls) => !cls.is_archived);
   const archivedClassesCount = classesList.length - activeClassesList.length;
   const visibleClassesList = showArchivedGroups ? classesList : activeClassesList;
+
+  const selectedAttendanceGroupSessions = classSessionsList.filter(
+    (s) => s.group_id === selectedAttendanceGroupId
+  );
+  const selectedAttendanceGroupHasNoSchedule =
+    classSessionsLoaded &&
+    Boolean(selectedAttendanceGroupId) &&
+    selectedAttendanceGroupSessions.length === 0;
 
   return (
     <div className="min-h-screen bg-[#F8F7F2] dark:bg-[#0B121B] text-[#26334A] dark:text-slate-100 flex font-sans selection:bg-[#D8E8DC] dark:selection:bg-teal-900">
@@ -3118,12 +3216,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
             </div>
 
+            {selectedAttendanceGroupHasNoSchedule && (
+              <div
+                data-testid="admin-attendance-no-schedule-banner"
+                className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-amber-900 dark:text-amber-100"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">{t('adminNoGroupScheduleTitle')}</p>
+                    <p className="text-[11px] opacity-90 mt-0.5">{t('adminNoGroupScheduleBody')}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="admin-attendance-go-to-schedules-btn"
+                  onClick={() => setActiveTab('schedules')}
+                  className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs shrink-0 transition cursor-pointer"
+                >
+                  {t('goToSchedulesToAddSessionBtn')}
+                </button>
+              </div>
+            )}
+
             {attendanceSubTab === 'scanner' ? (
               <AttendanceQRScanner
                 classesList={activeClassesList}
                 selectedGroupId={selectedAttendanceGroupId}
                 onSelectGroupId={(id) => setSelectedAttendanceGroupId(id)}
-                mutationsDisabled={isSessionRevalidating}
+                mutationsDisabled={isSessionRevalidating || selectedAttendanceGroupHasNoSchedule}
                 onAttendanceRecorded={() => {
                   if (selectedAttendanceGroupId && selectedAttendanceDate) {
                     loadAttendanceRoster(selectedAttendanceGroupId, selectedAttendanceDate);
@@ -3370,11 +3491,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     {(['Present', 'Late', 'Absent', 'Excused'] as AttendanceStatus[]).map((st) => {
                                       const isActive = item.status === st;
                                       return (
-                                        <button
-                                          key={st}
-                                          onClick={() => handleUpdateStatus(item.student_id, st)}
-                                          disabled={Boolean(savingStudentId) || isSessionRevalidating}
-                                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all disabled:opacity-50 cursor-pointer ${
+                                          <button
+                                            key={st}
+                                            onClick={() => handleUpdateStatus(item.student_id, st)}
+                                            disabled={
+                                              Boolean(savingStudentId) ||
+                                              isSessionRevalidating ||
+                                              selectedAttendanceGroupHasNoSchedule
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all disabled:opacity-50 cursor-pointer ${
                                             isActive
                                               ? st === 'Present'
                                                 ? 'bg-[#174E50] dark:bg-emerald-600 text-white shadow-xs'
@@ -3822,7 +3947,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* MODAL: ADD CLASS */}
       {showAddClassModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-[#131E2B] rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-[#E6E8E2] dark:border-slate-700">
+          <div className="bg-white dark:bg-[#131E2B] rounded-3xl p-6 sm:p-8 max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-[#E6E8E2] dark:border-slate-700">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-[#17213B] dark:text-white">
                 {t('createClassModalTitle')}
@@ -3956,6 +4081,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       data-testid="add-class-room-select"
                       value={newClassRoomId}
                       onChange={(e) => {
+                        const prevDefaultRoomId = newClassRoomId;
                         const roomId = e.target.value;
                         setNewClassRoomId(roomId);
                         const chosen = roomsList.find((r) => r.id === roomId);
@@ -3963,6 +4089,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setNewClassRoom(chosen.name);
                           setNewClassCapacity(chosen.capacity);
                         }
+                        setNewClassSessions((prev) =>
+                          prev.map((sess) =>
+                            !sess.room_id || sess.room_id === prevDefaultRoomId
+                              ? { ...sess, room_id: roomId }
+                              : sess
+                          )
+                        );
                       }}
                       disabled={modalSubmitting}
                       className="w-full px-3 py-2 rounded-xl border border-[#E6E8E2] dark:border-slate-700 bg-white dark:bg-[#0D1520] text-[#17213B] dark:text-white focus:outline-none focus:border-[#174E50] dark:focus:border-teal-400"
@@ -4114,6 +4247,181 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Mandatory Weekly Schedule Builder (1 or more weekly sessions) */}
+              <div
+                data-testid="create-group-schedule-builder"
+                className="rounded-2xl border border-[#E6E8E2] dark:border-slate-700 bg-[#F8F7F2]/60 dark:bg-[#0D1520] p-3.5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-[#17213B] dark:text-white font-bold text-xs">
+                      {t('weeklyScheduleRequiredLabel')} <span className="text-rose-500">*</span>
+                    </label>
+                    <p className="text-[11px] text-[#7B8794] dark:text-slate-400 mt-0.5">
+                      {t('weeklyScheduleBuilderHint')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="create-group-add-session-btn"
+                    onClick={handleAddDraftSessionRow}
+                    disabled={modalSubmitting}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#D8E8DC] dark:bg-teal-950/70 text-[#174E50] dark:text-teal-200 font-bold text-[11px] hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{t('addAnotherSessionBtn')}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {newClassSessions.map((sess, idx) => (
+                    <div
+                      key={idx}
+                      data-testid={`create-group-session-row-${idx}`}
+                      className="rounded-xl border border-[#E6E8E2] dark:border-slate-700 bg-white dark:bg-[#131E2B] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#174E50] dark:text-teal-300">
+                          <Clock className="w-3 h-3" />
+                          {t('sessionRowLabel', { num: idx + 1 })}
+                        </span>
+                        {newClassSessions.length > 1 && (
+                          <button
+                            type="button"
+                            data-testid={`create-group-session-remove-${idx}`}
+                            onClick={() =>
+                              setNewClassSessions((prev) => prev.filter((_, rowIdx) => rowIdx !== idx))
+                            }
+                            disabled={modalSubmitting}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{t('removeSessionBtn')}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label
+                            htmlFor={`create-session-day-${idx}`}
+                            className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400 mb-0.5"
+                          >
+                            {t('sessionDayLabel')}
+                          </label>
+                          <select
+                            id={`create-session-day-${idx}`}
+                            data-testid={`create-group-session-day-${idx}`}
+                            value={sess.day_of_week}
+                            onChange={(e) => {
+                              const nextDay = Number(e.target.value);
+                              setNewClassSessions((prev) =>
+                                prev.map((row, rowIdx) =>
+                                  rowIdx === idx ? { ...row, day_of_week: nextDay } : row
+                                )
+                              );
+                            }}
+                            disabled={modalSubmitting}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#E6E8E2] dark:border-slate-700 bg-white dark:bg-[#0D1520] text-[#17213B] dark:text-white text-xs"
+                          >
+                            {Object.entries(SCHEDULE_DAY_KEYS).map(([dayNum, key]) => (
+                              <option key={dayNum} value={dayNum}>
+                                {t(key)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`create-session-start-${idx}`}
+                            className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400 mb-0.5"
+                          >
+                            {t('sessionStartLabel')}
+                          </label>
+                          <input
+                            id={`create-session-start-${idx}`}
+                            data-testid={`create-group-session-start-${idx}`}
+                            type="time"
+                            value={sess.start_time}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setNewClassSessions((prev) =>
+                                prev.map((row, rowIdx) =>
+                                  rowIdx === idx ? { ...row, start_time: val } : row
+                                )
+                              );
+                            }}
+                            disabled={modalSubmitting}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#E6E8E2] dark:border-slate-700 bg-white dark:bg-[#0D1520] text-[#17213B] dark:text-white text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`create-session-end-${idx}`}
+                            className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400 mb-0.5"
+                          >
+                            {t('sessionEndLabel')}
+                          </label>
+                          <input
+                            id={`create-session-end-${idx}`}
+                            data-testid={`create-group-session-end-${idx}`}
+                            type="time"
+                            value={sess.end_time}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setNewClassSessions((prev) =>
+                                prev.map((row, rowIdx) =>
+                                  rowIdx === idx ? { ...row, end_time: val } : row
+                                )
+                              );
+                            }}
+                            disabled={modalSubmitting}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#E6E8E2] dark:border-slate-700 bg-white dark:bg-[#0D1520] text-[#17213B] dark:text-white text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {roomsList.filter((r) => r.is_active).length > 0 && (
+                        <div>
+                          <label
+                            htmlFor={`create-session-room-${idx}`}
+                            className="block text-[10px] font-semibold text-[#7B8794] dark:text-slate-400 mb-0.5"
+                          >
+                            {t('sessionRoomLabel')}
+                          </label>
+                          <select
+                            id={`create-session-room-${idx}`}
+                            data-testid={`create-group-session-room-${idx}`}
+                            value={sess.room_id}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setNewClassSessions((prev) =>
+                                prev.map((row, rowIdx) =>
+                                  rowIdx === idx ? { ...row, room_id: val } : row
+                                )
+                              );
+                            }}
+                            disabled={modalSubmitting}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#E6E8E2] dark:border-slate-700 bg-white dark:bg-[#0D1520] text-[#17213B] dark:text-white text-xs"
+                          >
+                            <option value="">{t('selectRoomPlaceholder')}</option>
+                            {roomsList
+                              .filter((r) => r.is_active)
+                              .map((rm) => (
+                                <option key={rm.id} value={rm.id}>
+                                  {rm.name} ({rm.capacity})
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E6E8E2] dark:border-slate-800">

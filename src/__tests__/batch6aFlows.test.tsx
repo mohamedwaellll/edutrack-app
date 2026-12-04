@@ -6,6 +6,7 @@ import { AdminDashboard } from '../components/AdminDashboard';
 import { AdminSchedulesPanel } from '../components/AdminSchedulesPanel';
 import { TeacherPortal } from '../components/TeacherPortal';
 import { adminService } from '../services/adminService';
+import { attendanceService } from '../services/attendanceService';
 import { scheduleService } from '../services/scheduleService';
 import { teacherPortalService } from '../services/teacherPortalService';
 import { PreferencesProvider } from '../contexts/PreferencesContext';
@@ -456,6 +457,78 @@ describe('Batch 6A UI Workflows (Rooms Specs, Select Catalog, Hover/Modal Roster
     fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
     fireEvent.click(screen.getByRole('button', { name: /Create Class Group/i }));
     fireEvent.click(screen.getByTestId('go-to-rooms-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('add-room-btn')).toBeDefined();
+    });
+  });
+
+  it('6. AdminDashboard allows creating a group with 2 weekly sessions (e.g. Mon + Thu) and blocks Attendance tab when a group has no scheduled sessions', async () => {
+    const addClassSpy = vi.spyOn(adminService, 'addClass').mockResolvedValue({
+      data: { ...mockGroup, id: GRP_2, name: 'Twice Weekly Chem' },
+      error: null,
+    });
+    vi.spyOn(scheduleService, 'listClassSessions').mockResolvedValue({ data: [], error: null });
+    vi.spyOn(attendanceService, 'getGroupRosterAttendance').mockResolvedValue({
+      data: [
+        {
+          student_id: STU_1,
+          student_name: 'Youssef Tariq',
+          student_code: 'ET-101',
+          group_id: GRP_1,
+          group_name: 'Physics F1',
+          attendance_id: null,
+          status: 'Not marked',
+          check_in_time: null,
+          date: '2026-12-04',
+        },
+      ],
+      error: null,
+    });
+
+    render(
+      <PreferencesProvider>
+        <AdminDashboard />
+      </PreferencesProvider>
+    );
+
+    // 1. Multi-session Create Group flow (Mon + Thu)
+    fireEvent.click(screen.getByRole('button', { name: /Classes & Groups/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId(`group-card-${GRP_1}`)).toBeDefined();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Create Class Group/i }));
+    fireEvent.change(screen.getByLabelText(/Class Group Name/i), { target: { value: 'Twice Weekly Chem' } });
+
+    expect(screen.getByTestId('create-group-schedule-builder')).toBeDefined();
+    fireEvent.click(screen.getByTestId('create-group-add-session-btn'));
+    expect(screen.getByTestId('create-group-session-row-1')).toBeDefined();
+
+    fireEvent.change(screen.getByTestId('create-group-session-day-0'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('create-group-session-day-1'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Group/i }));
+
+    await waitFor(() => {
+      expect(addClassSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Twice Weekly Chem',
+          sessions: [
+            expect.objectContaining({ day_of_week: 1, start_time: '16:00', end_time: '18:00', room_id: ROOM_1 }),
+            expect.objectContaining({ day_of_week: 4, start_time: '16:00', end_time: '18:00', room_id: ROOM_1 }),
+          ],
+        })
+      );
+    });
+
+    // 2. Attendance tab warns and disables marking when selected group has 0 scheduled sessions
+    fireEvent.click(screen.getByTestId('admin-nav-attendance'));
+    await waitFor(() => {
+      expect(screen.getByTestId('admin-attendance-no-schedule-banner')).toBeDefined();
+    });
+    const presentButtons = screen.getAllByRole('button', { name: /^Present$/i });
+    expect((presentButtons[0] as HTMLButtonElement).disabled).toBe(true);
+
+    // Shortcut goes directly to Rooms & Schedules
+    fireEvent.click(screen.getByTestId('admin-attendance-go-to-schedules-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('add-room-btn')).toBeDefined();
     });

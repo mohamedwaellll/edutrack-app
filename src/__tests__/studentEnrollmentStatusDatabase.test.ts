@@ -68,8 +68,12 @@ describe('Admin Student Enrollment Status Migration 20261124000012 (PGlite)', ()
           ('${studentUid}', 'student@edutrack.local', 'Student', 'student');
         INSERT INTO public.teachers (id, full_name, subject, email) VALUES
           ('${teacherId}', 'Mr. Rami', 'Physics', 'teacher@edutrack.local');
-        INSERT INTO public.groups (id, name, grade_level, teacher_id, capacity) VALUES
-          ('${groupId}', 'Physics A', 'Grade 10', '${teacherId}', 30);
+        INSERT INTO public.rooms (id, name, capacity, is_active) VALUES
+          ('e0000000-0000-4000-8000-000000000099', 'Enrollment Room 1', 30, TRUE);
+        INSERT INTO public.groups (id, name, grade_level, teacher_id, room_id, capacity) VALUES
+          ('${groupId}', 'Physics A', 'Grade 10', '${teacherId}', 'e0000000-0000-4000-8000-000000000099', 30);
+        INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time) VALUES
+          ('${groupId}', 'e0000000-0000-4000-8000-000000000099', 1, '16:00', '18:00');
         INSERT INTO public.students (id, full_name, student_code, grade_level, group_id, qr_code_hash, status) VALUES
           ('${studentId}', 'Youssef Tariq', 'ET-9001', 'Grade 10', '${groupId}', 'QR-9001', 'active');
         INSERT INTO public.attendance (student_id, group_id, status, date) VALUES

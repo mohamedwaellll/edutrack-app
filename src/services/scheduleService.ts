@@ -41,7 +41,11 @@ export type ScheduleConflictCode =
   | 'GROUP_CONFLICT'
   | 'TEACHER_CONFLICT'
   | 'INACTIVE_ROOM'
-  | 'ROOM_IN_USE';
+  | 'ROOM_IN_USE'
+  | 'CANNOT_DELETE_LAST_SESSION'
+  | 'GROUP_SCHEDULE_REQUIRED'
+  | 'ROOM_REQUIRED'
+  | 'SESSION_TIME_INVALID';
 
 export interface NextUpcomingSession {
   session: ClassSessionRecord;
@@ -65,6 +69,10 @@ export function extractScheduleConflictCode(message: string | null | undefined):
   if (message.includes('TEACHER_CONFLICT')) return 'TEACHER_CONFLICT';
   if (message.includes('INACTIVE_ROOM')) return 'INACTIVE_ROOM';
   if (message.includes('ROOM_IN_USE')) return 'ROOM_IN_USE';
+  if (message.includes('CANNOT_DELETE_LAST_SESSION')) return 'CANNOT_DELETE_LAST_SESSION';
+  if (message.includes('GROUP_SCHEDULE_REQUIRED')) return 'GROUP_SCHEDULE_REQUIRED';
+  if (message.includes('ROOM_REQUIRED')) return 'ROOM_REQUIRED';
+  if (message.includes('SESSION_TIME_INVALID')) return 'SESSION_TIME_INVALID';
   return undefined;
 }
 

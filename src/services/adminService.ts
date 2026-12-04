@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import { MAX_CAPACITY_LIMIT } from '../constants/academicCatalog';
 import { getCairoDateString } from './attendanceService';
+import { extractScheduleConflictCode } from './scheduleService';
 import { validateEgyptianMobilePhone } from '../utils/phoneValidation';
 import { 
   GroupClass, 
@@ -606,7 +607,7 @@ export const adminService = {
   },
 
   /**
-   * Adds a new class group to Supabase.
+   * Adds a new class group and its mandatory weekly class sessions atomically in Supabase.
    */
   async addClass(input: CreateGroupInput): Promise<ServiceResult<GroupClass>> {
     if (!isSupabaseConfigured()) {
@@ -638,51 +639,113 @@ export const adminService = {
       };
     }
 
-    try {
-      const payload: Record<string, unknown> = {
-        name: trimmedName,
-        grade_level: trimmedGrade,
-        subject: input.subject?.trim() || 'General',
-        room: input.room?.trim() || 'Room 204',
-        capacity: effectiveCapacity,
-        teacher_id: input.teacher_id || null,
-        schedule: input.schedule?.trim() || 'Sun - Thu: 08:00 AM - 02:00 PM',
+    const sessions = Array.isArray(input.sessions) ? input.sessions : [];
+    if (sessions.length === 0) {
+      return {
+        data: null,
+        error: 'At least one weekly class session (day, start time, end time) is required.',
+        code: 'GROUP_SCHEDULE_REQUIRED',
       };
-      if (input.room_id !== undefined) {
-        payload.room_id = input.room_id && uuidRegex.test(input.room_id) ? input.room_id : null;
-      }
+    }
 
-      const { data, error } = await supabase
-        .from('groups')
-        .insert([payload])
-        .select('*, teachers(full_name)')
-        .single();
+    const normalizedSessions: Array<{
+      day_of_week: number;
+      start_time: string;
+      end_time: string;
+      room_id: string | null;
+      notes: string | null;
+    }> = [];
+
+    for (const sess of sessions) {
+      if (!Number.isInteger(sess.day_of_week) || sess.day_of_week < 0 || sess.day_of_week > 6) {
+        return {
+          data: null,
+          error: 'Each scheduled session requires a valid day of the week.',
+          code: 'SESSION_TIME_INVALID',
+        };
+      }
+      const startTime = (sess.start_time || '').trim();
+      const endTime = (sess.end_time || '').trim();
+      if (!startTime || !endTime || endTime <= startTime) {
+        return {
+          data: null,
+          error: 'Session end time must be strictly after start time.',
+          code: 'SESSION_TIME_INVALID',
+        };
+      }
+      const sessRoomId =
+        sess.room_id && uuidRegex.test(sess.room_id)
+          ? sess.room_id
+          : input.room_id && uuidRegex.test(input.room_id)
+          ? input.room_id
+          : null;
+      normalizedSessions.push({
+        day_of_week: sess.day_of_week,
+        start_time: startTime,
+        end_time: endTime,
+        room_id: sessRoomId,
+        notes: sess.notes?.trim() || null,
+      });
+    }
+
+    // Prevent same-day overlap inside the draft sessions list before RPC roundtrip
+    for (let i = 0; i < normalizedSessions.length; i += 1) {
+      for (let j = i + 1; j < normalizedSessions.length; j += 1) {
+        const a = normalizedSessions[i];
+        const b = normalizedSessions[j];
+        if (a.day_of_week === b.day_of_week && a.start_time < b.end_time && a.end_time > b.start_time) {
+          return {
+            data: null,
+            error: 'GROUP_CONFLICT: Two weekly sessions for this group overlap on the same day.',
+            code: 'GROUP_CONFLICT',
+          };
+        }
+      }
+    }
+
+    try {
+      const normalizedRoomId = input.room_id && uuidRegex.test(input.room_id) ? input.room_id : null;
+      const { data, error } = await supabase.rpc('admin_create_group_with_sessions', {
+        p_name: trimmedName,
+        p_grade_level: trimmedGrade,
+        p_subject: input.subject?.trim() || 'General',
+        p_room_id: normalizedRoomId,
+        p_room: input.room?.trim() || 'Room 204',
+        p_capacity: effectiveCapacity,
+        p_teacher_id: input.teacher_id || null,
+        p_sessions: normalizedSessions,
+      });
 
       if (error) {
-        return { data: null, error: error.message, code: error.code };
+        return {
+          data: null,
+          error: error.message,
+          code: extractScheduleConflictCode(error.message) || error.code,
+        };
       }
 
-      await logActivitySafely('Class group created', `${data.name} • ${data.subject}`, 'schedule');
-
+      const row = (data ?? {}) as Record<string, unknown>;
       const createdGroup: GroupClass = {
-        id: data.id,
-        name: data.name,
-        grade_level: data.grade_level,
-        teacher_id: data.teacher_id,
-        teacher_name: data.teachers?.full_name || 'Unassigned',
-        subject: data.subject,
-        room_id: data.room_id ?? null,
-        room: data.room,
-        capacity: data.capacity,
-        enrolled_count: data.enrolled_count ?? 0,
-        schedule: data.schedule,
-        created_at: data.created_at,
-        updated_at: data.updated_at,
+        id: String(row.id ?? ''),
+        name: String(row.name ?? trimmedName),
+        grade_level: String(row.grade_level ?? trimmedGrade),
+        teacher_id: typeof row.teacher_id === 'string' ? row.teacher_id : null,
+        teacher_name: typeof row.teacher_name === 'string' ? row.teacher_name : 'Unassigned',
+        subject: typeof row.subject === 'string' ? row.subject : input.subject?.trim() || 'General',
+        room_id: typeof row.room_id === 'string' ? row.room_id : normalizedRoomId,
+        room: typeof row.room === 'string' ? row.room : input.room?.trim() || 'Room 204',
+        capacity: typeof row.capacity === 'number' ? row.capacity : effectiveCapacity,
+        enrolled_count: typeof row.enrolled_count === 'number' ? row.enrolled_count : 0,
+        schedule: typeof row.schedule === 'string' ? row.schedule : null,
+        is_archived: typeof row.is_archived === 'boolean' ? row.is_archived : false,
+        created_at: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+        updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
       };
 
       return { data: createdGroup, error: null };
     } catch (err: unknown) {
-      return { data: null, error: getServiceErrorMessage(err, 'Failed to save group to database') };
+      const msg = getServiceErrorMessage(err, 'Failed to save group to database');
+      return { data: null, error: msg, code: extractScheduleConflictCode(msg) };
     }
   },
 

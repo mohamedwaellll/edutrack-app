@@ -475,4 +475,140 @@ describe('Graduation Committee Edge Cases Hardening (PGlite)', () => {
       await db.close();
     }
   });
+
+  it('enforces mandatory weekly schedule on group creation, blocks deleting last active session, and guards attendance when a group has zero sessions', async () => {
+    const db = await createMigratedDb();
+    try {
+      const ids = await seedBase(db);
+      await setSessionUser(db, ids.adminUid);
+
+      // 1. admin_create_group_with_sessions rejects empty sessions & invalid time bounds
+      await expect(
+        db.query(
+          `SELECT public.admin_create_group_with_sessions($1, $2, $3, $4::uuid, $5, $6, $7::uuid, $8::jsonb);`,
+          ['No Schedule Group', 'Grade 10', 'Physics', ids.room1Id, 'Hall A', 2, ids.teacher1Id, '[]']
+        )
+      ).rejects.toThrow(/GROUP_SCHEDULE_REQUIRED/);
+
+      await expect(
+        db.query(
+          `SELECT public.admin_create_group_with_sessions($1, $2, $3, $4::uuid, $5, $6, $7::uuid, $8::jsonb);`,
+          [
+            'Bad Time Group',
+            'Grade 10',
+            'Physics',
+            ids.room1Id,
+            'Hall A',
+            2,
+            ids.teacher1Id,
+            JSON.stringify([{ day_of_week: 1, start_time: '18:00', end_time: '16:00', room_id: ids.room1Id }]),
+          ]
+        )
+      ).rejects.toThrow(/SESSION_TIME_INVALID/);
+
+      // 2. Seed an occupied slot on Thursday 16:00-18:00 for groupBId in room2Id, then try creating a 2-session group colliding on session #2 -> atomic rollback
+      await db.exec(`
+        RESET ROLE;
+        INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time)
+        VALUES ('${ids.groupBId}', '${ids.room2Id}', 4, '16:00', '18:00');
+      `);
+
+      await setSessionUser(db, ids.adminUid);
+      await expect(
+        db.query(
+          `SELECT public.admin_create_group_with_sessions($1, $2, $3, $4::uuid, $5, $6, $7::uuid, $8::jsonb);`,
+          [
+            'Atomic Rollback Group',
+            'Grade 10',
+            'Physics',
+            ids.room1Id,
+            'Hall A',
+            2,
+            null,
+            JSON.stringify([
+              { day_of_week: 1, start_time: '16:00', end_time: '18:00', room_id: ids.room1Id },
+              { day_of_week: 4, start_time: '16:30', end_time: '17:30', room_id: ids.room2Id },
+            ]),
+          ]
+        )
+      ).rejects.toThrow(/ROOM_CONFLICT/);
+
+      const rollbackCheck = await db.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt FROM public.groups WHERE name = 'Atomic Rollback Group';`
+      );
+      expect(rollbackCheck.rows[0].cnt).toBe(0);
+
+      // 3. Create valid 2-session/week group (Mon 16:00-18:00 + Thu 19:00-21:00)
+      const createdRes = await db.query<{
+        res: {
+          id: string;
+          schedule: string;
+          sessions: Array<{ id: string; day_of_week: number }>;
+        };
+      }>(
+        `SELECT public.admin_create_group_with_sessions($1, $2, $3, $4::uuid, $5, $6, $7::uuid, $8::jsonb) AS res;`,
+        [
+          'Physics Twice Weekly',
+          'Grade 10',
+          'Physics',
+          ids.room1Id,
+          'Hall A',
+          2,
+          null,
+          JSON.stringify([
+            { day_of_week: 4, start_time: '19:00', end_time: '21:00', room_id: ids.room2Id },
+            { day_of_week: 1, start_time: '16:00', end_time: '18:00', room_id: ids.room1Id },
+          ]),
+        ]
+      );
+      const createdGroup = createdRes.rows[0].res;
+      expect(createdGroup.sessions).toHaveLength(2);
+      expect(createdGroup.schedule).toContain('Mon 16:00-18:00');
+      expect(createdGroup.schedule).toContain('Thu 19:00-21:00');
+
+      // 4. Deleting 1 of 2 sessions succeeds; deleting the last remaining session of active group fails with CANNOT_DELETE_LAST_SESSION
+      const delFirst = await db.query<{ res: { deleted: boolean } }>(
+        `SELECT public.admin_delete_class_session($1::uuid) AS res;`,
+        [createdGroup.sessions[1].id]
+      );
+      expect(delFirst.rows[0].res.deleted).toBe(true);
+
+      await expect(
+        db.query(`SELECT public.admin_delete_class_session($1::uuid);`, [createdGroup.sessions[0].id])
+      ).rejects.toThrow(/CANNOT_DELETE_LAST_SESSION/);
+
+      // 5. Legacy groupAId has 0 sessions -> Admin QR and Admin manual attendance are blocked with NO_GROUP_SCHEDULE
+      const noSchedQr = await db.query<{ res: { success: boolean; code: string } }>(
+        `SELECT public.record_qr_attendance('QR-E101', '${ids.groupAId}') AS res;`
+      );
+      expect(noSchedQr.rows[0].res.success).toBe(false);
+      expect(noSchedQr.rows[0].res.code).toBe('NO_GROUP_SCHEDULE');
+
+      await expect(
+        db.exec(
+          `INSERT INTO public.attendance (student_id, group_id, date, status, scan_method) VALUES ('${ids.student1Id}', '${ids.groupAId}', '2026-12-01', 'Present', 'manual');`
+        )
+      ).rejects.toThrow(/NO_GROUP_SCHEDULE/);
+
+      // Once a weekly session is added on another day, Admin override succeeds even outside today's active window
+      await db.exec(`
+        RESET ROLE;
+        DO $$
+        DECLARE
+          v_other_dow SMALLINT := (EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::INT + 2) % 7;
+        BEGIN
+          INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time)
+          VALUES ('${ids.groupAId}', '${ids.room1Id}', v_other_dow, '16:00', '18:00');
+        END $$;
+      `);
+      await setSessionUser(db, ids.adminUid);
+      const overrideQr = await db.query<{ res: { success: boolean; code: string } }>(
+        `SELECT public.record_qr_attendance('QR-E101', '${ids.groupAId}') AS res;`
+      );
+      expect(overrideQr.rows[0].res.success).toBe(true);
+      expect(overrideQr.rows[0].res.code).toBe('RECORDED');
+    } finally {
+      await db.close();
+    }
+  });
 });
