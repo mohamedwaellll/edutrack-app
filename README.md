@@ -1,6 +1,6 @@
 # EduTrack Portal
 
-> **Live Production App:** [https://edutrack-portal-omega.vercel.app](https://edutrack-portal-omega.vercel.app)  
+> **Live Production App:** [https://edutrack-center.tech](https://edutrack-center.tech) ([Vercel Mirror](https://edutrack-portal-omega.vercel.app))  
 > **DEPI — Digital Egypt Pioneers Initiative** · **Track:** Front-End Development  
 > Role-scoped educational center management platform uniting **Admin**, **Teacher**, **Student**, and **Parent** workflows on a single real-time PostgreSQL record.
 
@@ -12,7 +12,7 @@
 
 | Component | Details |
 | :--- | :--- |
-| **Live Web App (Vercel)** | [https://edutrack-portal-omega.vercel.app](https://edutrack-portal-omega.vercel.app) |
+| **Live Web App (Vercel)** | [https://edutrack-center.tech](https://edutrack-center.tech) · [edutrack-portal-omega.vercel.app](https://edutrack-portal-omega.vercel.app) |
 | **Frontend** | React 18, TypeScript, Vite 5, Tailwind CSS, Lucide Icons, Recharts, jsQR, qrcode.react |
 | **Backend & Security** | Supabase Auth (GoTrue), PostgreSQL (53 SQL migrations), Row-Level Security (RLS), `SECURITY DEFINER` RPCs, Edge Functions (`invite-teacher`, `invite-portal-user`), Private Storage, Realtime Markers |
 | **Testing & Local Demo** | Vitest, Testing Library, PGlite (`npm run demo` one-command local engine), ESLint, TypeScript |
