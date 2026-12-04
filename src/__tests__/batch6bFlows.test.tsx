@@ -597,4 +597,103 @@ describe('Batch 6B UI Workflows (Multi-Group Enrollments, Same-Grade Guard & Gro
     });
     expect(screen.getByTestId(`parent-group-request-item-${REQ_1}`).textContent).toContain('Chemistry C1');
   });
+
+  it('4. StudentGroupRequestsPanel enforces pending request quota badge (2/2) and disables submitting when capped', async () => {
+    const GRP_PHYS_2 = 'grp-phys-2';
+    vi.mocked(useAuth).mockReturnValue({
+      user: { id: 'stu-u-1', email: 'student@edutrack.local' } as never,
+      profile: { id: 'stu-u-1', email: 'student@edutrack.local', full_name: 'Youssef Tariq', role: 'student' },
+      signOut: vi.fn(),
+      isRevalidating: false,
+    } as never);
+
+    vi.spyOn(studentPortalService, 'getStudentPortalData').mockResolvedValue({
+      data: {
+        linked: true,
+        student: {
+          id: STU_1,
+          full_name: 'Youssef Tariq',
+          student_code: 'ET-101',
+          grade_level: 'Secondary 3',
+          status: 'active',
+          group: { id: GRP_PHYS, name: 'Physics F1', grade_level: 'Secondary 3', subject: 'Physics' },
+          groups: [
+            { id: GRP_PHYS, name: 'Physics F1', grade_level: 'Secondary 3', subject: 'Physics' },
+          ],
+        },
+        attendance: [],
+        grades: [],
+      },
+      error: null,
+    });
+    vi.spyOn(studentPortalService, 'getStudentAssignments').mockResolvedValue({
+      data: { linked: true, assignments: [] },
+      error: null,
+    });
+    vi.spyOn(scheduleService, 'getStudentWeeklySchedule').mockResolvedValue({ data: [], error: null });
+    vi.spyOn(groupRequestsService, 'getStudentAvailableTransferGroups').mockResolvedValue({
+      data: [
+        {
+          id: GRP_PHYS,
+          name: 'Physics F1',
+          grade_level: 'Secondary 3',
+          subject: 'Physics',
+          room: 'Hall A',
+          capacity: 30,
+          enrolled_count: 1,
+          schedule: 'Sun 16:00',
+          is_enrolled: true,
+        },
+        {
+          id: GRP_PHYS_2,
+          name: 'Physics F2',
+          grade_level: 'Secondary 3',
+          subject: 'Physics',
+          room: 'Hall B',
+          capacity: 25,
+          enrolled_count: 2,
+          schedule: 'Wed 16:00',
+          is_enrolled: false,
+        },
+      ],
+      error: null,
+    });
+    vi.spyOn(groupRequestsService, 'getMyStudentGroupRequests').mockResolvedValue({
+      data: [
+        {
+          ...mockPendingRequest,
+          id: 'req-cap-1',
+          to_group_id: GRP_PHYS_2,
+          to_group_name: 'Physics F2',
+          request_type: 'permanent_transfer',
+          status: 'pending',
+        },
+        {
+          ...mockPendingRequest,
+          id: 'req-cap-2',
+          to_group_id: 'grp-phys-3',
+          to_group_name: 'Physics F3',
+          request_type: 'temporary_makeup',
+          session_date: '2026-12-08',
+          status: 'pending',
+        },
+      ],
+      error: null,
+    });
+
+    render(
+      <PreferencesProvider>
+        <StudentPortal />
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('student-pending-quota-badge').textContent).toContain('2 / 2');
+    });
+    expect(screen.getByTestId('student-request-cap-banner')).toBeDefined();
+    fireEvent.change(screen.getByTestId('group-request-reason-input'), {
+      target: { value: 'Trying a 3rd simultaneous request' },
+    });
+    expect((screen.getByTestId('submit-group-request-btn') as HTMLButtonElement).disabled).toBe(true);
+  });
 });

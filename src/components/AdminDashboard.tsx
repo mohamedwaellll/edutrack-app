@@ -2030,7 +2030,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="space-y-6">
             {/* 4 Stat Cards Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              <div className="edu-card-hover bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-1 bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-9 h-9 rounded-xl bg-[#D8E8DC] dark:bg-teal-950/70 flex items-center justify-center text-[#174E50] dark:text-teal-300">
                     <Users className="w-5 h-5" />
@@ -2047,7 +2047,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              <div className="edu-card-hover bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-2 bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-9 h-9 rounded-xl bg-[#E6E1F5] dark:bg-violet-950/60 flex items-center justify-center text-[#553B8F] dark:text-violet-300">
                     <GraduationCap className="w-5 h-5" />
@@ -2064,7 +2064,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              <div className="edu-card-hover bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-3 bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-9 h-9 rounded-xl bg-[#DCF2F7] dark:bg-cyan-950/60 flex items-center justify-center text-[#174E50] dark:text-cyan-300">
                     <BookOpen className="w-5 h-5" />
@@ -2081,7 +2081,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              <div className="edu-card-hover bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-4 bg-white dark:bg-[#131E2B] rounded-3xl p-6 border border-[#E6E8E2] dark:border-slate-800 shadow-xs">
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-9 h-9 rounded-xl bg-[#F2EBDD] dark:bg-amber-950/60 flex items-center justify-center text-[#A65E14] dark:text-amber-300">
                     <CheckCircle2 className="w-5 h-5" />
@@ -2756,7 +2756,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div
                           key={cls.id}
                           data-testid={`group-card-${cls.id}`}
-                          className={`p-5 rounded-2xl border transition flex flex-col justify-between gap-3 ${
+                          className={`edu-card-hover p-5 rounded-2xl border transition flex flex-col justify-between gap-3 ${
                             cls.is_archived
                               ? 'border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/20'
                               : 'border-[#E6E8E2] dark:border-slate-800 bg-[#F8F7F2]/40 dark:bg-[#0D1520] hover:border-[#174E50] dark:hover:border-teal-500'

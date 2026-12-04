@@ -1249,7 +1249,7 @@ export const TeacherPortal: React.FC = () => {
   return (
     <div
       data-testid="role-portal-teacher"
-      className="min-h-screen bg-[#F8F7F2] dark:bg-[#0B121B] text-[#26334A] dark:text-slate-100 p-4 sm:p-8"
+      className="edu-page-enter min-h-screen bg-[#F8F7F2] dark:bg-[#0B121B] text-[#26334A] dark:text-slate-100 p-4 sm:p-8"
     >
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Header & Identity Card */}
@@ -1514,7 +1514,7 @@ export const TeacherPortal: React.FC = () => {
                           onClick={() => void loadGroupRoster(grp)}
                           aria-pressed={isSelected}
                           data-testid={`teacher-group-item-${grp.id}`}
-                          className={`w-full text-start p-3.5 rounded-xl border transition cursor-pointer ${
+                          className={`edu-card-hover w-full text-start p-3.5 rounded-xl border transition cursor-pointer ${
                             isSelected
                               ? 'bg-[#D8E8DC]/60 border-[#174E50] text-[#17213B] dark:bg-teal-950/60 dark:border-teal-400/60 dark:text-white'
                               : 'bg-[#F8F7F2] border-[#E6E8E2] text-[#26334A] hover:border-[#174E50]/40 dark:bg-[#0D1520] dark:border-slate-800 dark:text-slate-300 dark:hover:border-slate-600'
@@ -1533,8 +1533,9 @@ export const TeacherPortal: React.FC = () => {
 
                 {/* Selected Group Student Roster */}
                 <section
+                  key={selectedGroupId || 'none'}
                   aria-label="Selected Group Students"
-                  className="lg:col-span-8 rounded-2xl bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-800 p-6 space-y-4 shadow-xs"
+                  className="edu-tab-enter lg:col-span-8 rounded-2xl bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-800 p-6 space-y-4 shadow-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8E2] dark:border-slate-800 pb-4">
                     <div>

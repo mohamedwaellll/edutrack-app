@@ -71,6 +71,7 @@ const MIGRATIONS = [
   '20261202000005_edutrack_teacher_qr_session_window.sql',
   '20261204000001_edutrack_strict_teacher_attendance_session_lock.sql',
   '20261204000002_edutrack_mandatory_group_schedule.sql',
+  '20261204000003_edutrack_group_request_rate_limit.sql',
 ];
 
 export const DEMO_USERS = {

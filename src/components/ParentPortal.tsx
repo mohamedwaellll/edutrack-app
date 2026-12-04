@@ -434,7 +434,7 @@ export const ParentPortal: React.FC = () => {
   return (
     <div
       data-testid="role-portal-parent"
-      className="min-h-screen bg-[#F8F7F2] dark:bg-[#0B121B] text-[#26334A] dark:text-slate-100 p-4 sm:p-8"
+      className="edu-page-enter min-h-screen bg-[#F8F7F2] dark:bg-[#0B121B] text-[#26334A] dark:text-slate-100 p-4 sm:p-8"
     >
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Header & Verified Parent Identity */}
@@ -625,7 +625,7 @@ export const ParentPortal: React.FC = () => {
                       data-testid={`parent-child-option-${child.student_code}`}
                       aria-pressed={isSelected}
                       onClick={() => handleSelectChild(child.id)}
-                      className={`text-start rounded-xl border p-3.5 transition-all cursor-pointer ${
+                      className={`edu-card-hover text-start rounded-xl border p-3.5 transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-[#D8E8DC]/50 border-[#174E50] dark:bg-teal-950/60 dark:border-teal-400/60 shadow-sm'
                           : 'bg-[#F8F7F2] border-[#E6E8E2] hover:border-[#174E50]/40 dark:bg-[#0D1520] dark:border-slate-800 dark:hover:border-teal-500/40'
@@ -717,7 +717,7 @@ export const ParentPortal: React.FC = () => {
 
             {/* Loaded Child Records */}
             {!detailsLoading && !detailsError && childDetails && (
-              <>
+              <div key={selectedChildId || childDetails.child.id} className="edu-tab-enter space-y-6">
                 {/* Child Profile Card */}
                 <section
                   data-testid="parent-child-card"
@@ -1311,7 +1311,7 @@ export const ParentPortal: React.FC = () => {
                     </div>
                   </section>
                 )}
-              </>
+              </div>
             )}
           </>
         )}

@@ -544,4 +544,179 @@ describe('Batch 6B Database Execution: Multi-Group Enrollments, Same-Grade Enfor
     }
   });
 
+  it('7. Enforces anti-crowding request caps: max 1 pending permanent transfer per source group and max 2 total pending requests per student', async () => {
+    const db = await createMigratedDb();
+    try {
+      const ids = await seedFixture(db);
+      const gPhys3D = 'f0000000-0000-4000-8000-000000000609';
+
+      await db.exec(`
+        RESET ROLE;
+        INSERT INTO public.groups (id, name, grade_level, subject, teacher_id, capacity)
+        VALUES ('${gPhys3D}', 'Physics S3 Weekend', 'Secondary 3', 'Physics', '${ids.teacher2Id}', 30);
+      `);
+
+      // 1. Student submits 1 permanent transfer out of gPhys3 -> gPhys3B (pending = 1)
+      await setSessionUser(db, ids.student1Uid);
+      const req1 = await db.query<{ r: { id: string; status: string } }>(
+        `SELECT public.submit_student_group_request('permanent_transfer', $1::uuid, $2::uuid, 'Morning slot better', NULL) AS r;`,
+        [ids.gPhys3, ids.gPhys3B]
+      );
+      expect(req1.rows[0].r.status).toBe('pending');
+
+      // 2. Trying a 2nd simultaneous permanent transfer out of the SAME source group gPhys3 fails with PENDING_TRANSFER_ALREADY_EXISTS
+      await expect(
+        db.query(
+          `SELECT public.submit_student_group_request('permanent_transfer', $1::uuid, $2::uuid, 'Trying second simultaneous transfer', NULL);`,
+          [ids.gPhys3, ids.gPhys3CAr]
+        )
+      ).rejects.toThrow(/PENDING_TRANSFER_ALREADY_EXISTS/);
+
+      // 3. Submitting 1 temporary makeup to gPhys3CAr succeeds (total pending = 2)
+      const req2 = await db.query<{ r: { id: string; status: string } }>(
+        `SELECT public.submit_student_group_request('temporary_makeup', $1::uuid, $2::uuid, 'Travel this week', '2026-12-08'::date) AS r;`,
+        [ids.gPhys3, ids.gPhys3CAr]
+      );
+      expect(req2.rows[0].r.status).toBe('pending');
+
+      // 4. Trying a 3rd pending request (even temporary_makeup to gPhys3D) hits MAX_PENDING_REQUESTS_REACHED
+      await expect(
+        db.query(
+          `SELECT public.submit_student_group_request('temporary_makeup', $1::uuid, $2::uuid, 'Third pending request blocked', '2026-12-09'::date);`,
+          [ids.gPhys3, gPhys3D]
+        )
+      ).rejects.toThrow(/MAX_PENDING_REQUESTS_REACHED/);
+
+      // 5. Once admin reviews (rejects) req2, pending count drops to 1 and student can submit again
+      await setSessionUser(db, ids.adminUid);
+      await db.query(
+        `SELECT public.admin_review_group_request($1::uuid, 'rejected', 'Full that day');`,
+        [req2.rows[0].r.id]
+      );
+
+      await setSessionUser(db, ids.student1Uid);
+      const req3 = await db.query<{ r: { id: string; status: string } }>(
+        `SELECT public.submit_student_group_request('temporary_makeup', $1::uuid, $2::uuid, 'Weekend makeup after slot freed', '2026-12-09'::date) AS r;`,
+        [ids.gPhys3, gPhys3D]
+      );
+      expect(req3.rows[0].r.status).toBe('pending');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('8. Supports enrolling one student in TWO groups of the SAME subject with independent attendance, grades, portals, and selective transfer', async () => {
+    const db = await createMigratedDb();
+    try {
+      const ids = await seedFixture(db);
+
+      // Reassign gPhys3B to teacher2Id and gPhys3CAr to teacher2Id, and create rooms + active today Cairo sessions for gPhys3 & gPhys3B
+      await db.exec(`
+        RESET ROLE;
+        UPDATE public.groups SET teacher_id = '${ids.teacher2Id}' WHERE id = '${ids.gPhys3B}';
+        DO $$
+        DECLARE
+          v_dow SMALLINT := EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::SMALLINT;
+          v_now TIME := (NOW() AT TIME ZONE 'Africa/Cairo')::TIME;
+          v_start TIME := GREATEST('00:02:00'::TIME, LEAST('23:45:00'::TIME, v_now - INTERVAL '2 minutes'));
+          v_end TIME := LEAST('23:59:00'::TIME, v_start + INTERVAL '30 minutes');
+          v_room_a UUID;
+          v_room_b UUID;
+        BEGIN
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('SameSubj Hall A', 40, TRUE) RETURNING id INTO v_room_a;
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('SameSubj Hall B', 40, TRUE) RETURNING id INTO v_room_b;
+          INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time) VALUES
+            ('${ids.gPhys3}', v_room_a, v_dow, v_start, v_end),
+            ('${ids.gPhys3B}', v_room_b, v_dow, v_start, v_end);
+        END $$;
+      `);
+
+      // Admin enrolls Youssef in BOTH Physics S3 and Physics S3 Morning (same subject = Physics!)
+      await setSessionUser(db, ids.adminUid);
+      const setBoth = await db.query<{ r: { groups: Array<{ id: string; name: string }> } }>(
+        `SELECT public.admin_set_student_groups($1::uuid, ARRAY[$2::uuid, $3::uuid]) AS r;`,
+        [ids.student1Id, ids.gPhys3, ids.gPhys3B]
+      );
+      expect(setBoth.rows[0].r.groups.map((g) => g.id).sort()).toEqual([ids.gPhys3, ids.gPhys3B].sort());
+
+      // Teacher 1 sees Youssef in Physics S3, scans QR & records grade 19/20
+      await setSessionUser(db, ids.teacher1Uid);
+      const t1Students = await db.query<{ r: { students: Array<{ id: string }> } }>(
+        `SELECT public.get_teacher_group_students($1::uuid) AS r;`,
+        [ids.gPhys3]
+      );
+      expect(t1Students.rows[0].r.students.some((s) => s.id === ids.student1Id)).toBe(true);
+      const qr1 = await db.query<{ r: { success: boolean; code: string } }>(
+        `SELECT public.record_teacher_qr_attendance('QR-6B-1', $1::uuid) AS r;`,
+        [ids.gPhys3]
+      );
+      expect(qr1.rows[0].r.code).toBe('RECORDED');
+      await db.query(
+        `SELECT public.save_teacher_student_grade($1::uuid, $2::uuid, 'Physics A Quiz', 'quiz'::public.grade_category, 19, 20, CURRENT_DATE, NULL);`,
+        [ids.gPhys3, ids.student1Id]
+      );
+
+      // Teacher 2 sees Youssef in Physics S3 Morning, scans QR on the SAME DAY & records grade 17/20
+      await setSessionUser(db, ids.teacher2Uid);
+      const t2Students = await db.query<{ r: { students: Array<{ id: string }> } }>(
+        `SELECT public.get_teacher_group_students($1::uuid) AS r;`,
+        [ids.gPhys3B]
+      );
+      expect(t2Students.rows[0].r.students.some((s) => s.id === ids.student1Id)).toBe(true);
+      const qr2 = await db.query<{ r: { success: boolean; code: string } }>(
+        `SELECT public.record_teacher_qr_attendance('QR-6B-1', $1::uuid) AS r;`,
+        [ids.gPhys3B]
+      );
+      expect(qr2.rows[0].r.code).toBe('RECORDED');
+      await db.query(
+        `SELECT public.save_teacher_student_grade($1::uuid, $2::uuid, 'Physics B Quiz', 'quiz'::public.grade_category, 17, 20, CURRENT_DATE, NULL);`,
+        [ids.gPhys3B, ids.student1Id]
+      );
+
+      // Student & Parent portals both reflect BOTH same-subject groups, 2 attendance logs, and 2 grades
+      await setSessionUser(db, ids.student1Uid);
+      const stuPortal = await db.query<{
+        r: {
+          student: { groups: Array<{ id: string }> };
+          attendance: Array<{ id: string }>;
+          grades: Array<{ assessment_title: string; score: number }>;
+        };
+      }>(`SELECT public.get_student_portal_data() AS r;`);
+      expect(stuPortal.rows[0].r.student.groups).toHaveLength(2);
+      expect(stuPortal.rows[0].r.attendance).toHaveLength(2);
+      expect(stuPortal.rows[0].r.grades.map((g) => g.assessment_title).sort()).toEqual([
+        'Physics A Quiz',
+        'Physics B Quiz',
+      ]);
+
+      await setSessionUser(db, ids.parentUid);
+      const parChildren = await db.query<{ r: { children: Array<{ groups: Array<{ id: string }> }> } }>(
+        `SELECT public.get_parent_portal_children() AS r;`
+      );
+      expect(parChildren.rows[0].r.children[0].groups).toHaveLength(2);
+
+      // Transfer ONLY gPhys3B -> gPhys3CAr while preserving enrollment in gPhys3
+      await setSessionUser(db, ids.student1Uid);
+      const trRes = await db.query<{ r: { id: string } }>(
+        `SELECT public.submit_student_group_request('permanent_transfer', $1::uuid, $2::uuid, 'Switch 2nd physics slot', NULL) AS r;`,
+        [ids.gPhys3B, ids.gPhys3CAr]
+      );
+
+      await setSessionUser(db, ids.adminUid);
+      await db.query(
+        `SELECT public.admin_review_group_request($1::uuid, 'approved', 'Moved second Physics slot');`,
+        [trRes.rows[0].r.id]
+      );
+
+      await db.exec(`RESET ROLE;`);
+      const finalEnr = await db.query<{ group_id: string }>(
+        `SELECT group_id FROM public.student_group_enrollments WHERE student_id = $1::uuid;`,
+        [ids.student1Id]
+      );
+      expect(finalEnr.rows.map((r) => r.group_id).sort()).toEqual([ids.gPhys3, ids.gPhys3CAr].sort());
+    } finally {
+      await db.close();
+    }
+  });
+
 });

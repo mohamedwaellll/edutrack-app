@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, CalendarClock, GitCompare, Send } from 'lucide-react';
+import { AlertCircle, ArrowRight, CalendarClock, GitCompare, Send } from 'lucide-react';
 import { usePreferences } from '../contexts/preferencesState';
 import { formatSubjectLabel, getNumericGradeLevel, normalizeAcademicSubject } from '../constants/academicCatalog';
 import {
@@ -118,10 +118,31 @@ export const StudentGroupRequestsPanel: React.FC<StudentGroupRequestsPanelProps>
     : (targetOptions[0]?.id ?? '');
   const selectedTargetGroup = targetOptions.find((g) => g.id === effectiveToGroupId) ?? null;
 
+  const pendingRequests = requests.filter((r) => r.status === 'pending');
+  const pendingCount = pendingRequests.length;
+  const activeFromId = selectedFromGroup?.id || fromGroupId || '';
+  const hasReachedPendingCap = pendingCount >= 2;
+  const hasPendingTransferForSource =
+    requestType === 'permanent_transfer' &&
+    Boolean(activeFromId) &&
+    pendingRequests.some(
+      (r) => r.request_type === 'permanent_transfer' && r.from_group_id === activeFromId
+    );
+  const activeCapReason = hasReachedPendingCap
+    ? t('groupRequestErrMaxPendingReached')
+    : hasPendingTransferForSource
+      ? t('groupRequestErrPendingTransferSource')
+      : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
+
+    if (activeCapReason) {
+      setError(activeCapReason);
+      return;
+    }
 
     if (!effectiveToGroupId) {
       setError(
@@ -146,11 +167,15 @@ export const StudentGroupRequestsPanel: React.FC<StudentGroupRequestsPanelProps>
 
     if (res.error || !res.data) {
       const rawMsg = res.error || 'Failed to submit request.';
-      const mappedError = rawMsg.includes('SUBJECT_MISMATCH')
-        ? t('groupRequestErrSubjectMismatch')
-        : rawMsg.includes('GRADE_LEVEL_MISMATCH')
-          ? t('groupRequestErrGradeMismatch')
-          : rawMsg;
+      const mappedError = rawMsg.includes('MAX_PENDING_REQUESTS_REACHED')
+        ? t('groupRequestErrMaxPendingReached')
+        : rawMsg.includes('PENDING_TRANSFER_ALREADY_EXISTS')
+          ? t('groupRequestErrPendingTransferSource')
+          : rawMsg.includes('SUBJECT_MISMATCH')
+            ? t('groupRequestErrSubjectMismatch')
+            : rawMsg.includes('GRADE_LEVEL_MISMATCH')
+              ? t('groupRequestErrGradeMismatch')
+              : rawMsg;
       setError(mappedError);
       return;
     }
@@ -176,14 +201,26 @@ export const StudentGroupRequestsPanel: React.FC<StudentGroupRequestsPanelProps>
       data-testid="student-group-requests-section"
       className="bg-white dark:bg-[#131E2B] rounded-2xl border border-[#E6E8E2] dark:border-slate-800 p-6 shadow-sm space-y-6"
     >
-      <div>
-        <h3 className="text-base font-bold text-[#17213B] dark:text-white flex items-center gap-2">
-          <GitCompare className="w-5 h-5 text-[#174E50] dark:text-teal-400" />
-          <span>{t('studentGroupRequestPanelTitle')}</span>
-        </h3>
-        <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-          {t('studentGroupRequestPanelSubtitle')}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-base font-bold text-[#17213B] dark:text-white flex items-center gap-2">
+            <GitCompare className="w-5 h-5 text-[#174E50] dark:text-teal-400" />
+            <span>{t('studentGroupRequestPanelTitle')}</span>
+          </h3>
+          <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
+            {t('studentGroupRequestPanelSubtitle')}
+          </p>
+        </div>
+        <span
+          data-testid="student-pending-quota-badge"
+          className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+            hasReachedPendingCap
+              ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+              : 'bg-[#F8F7F2] text-[#174E50] border-[#D8E8DC] dark:bg-slate-800 dark:text-teal-300 dark:border-slate-700'
+          }`}
+        >
+          {t('studentPendingRequestsQuotaBadge', { count: pendingCount })}
+        </span>
       </div>
 
       {loading ? (
@@ -195,6 +232,16 @@ export const StudentGroupRequestsPanel: React.FC<StudentGroupRequestsPanelProps>
             data-testid="student-group-request-form"
             className="space-y-4 rounded-xl border border-[#E6E8E2] dark:border-slate-800 bg-[#F8F7F2]/60 dark:bg-[#0D1520] p-4"
           >
+            {activeCapReason && (
+              <div
+                data-testid="student-request-cap-banner"
+                role="status"
+                className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>{activeCapReason}</span>
+              </div>
+            )}
             {error && (
               <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                 {error}
@@ -353,7 +400,14 @@ export const StudentGroupRequestsPanel: React.FC<StudentGroupRequestsPanelProps>
 
             <button
               type="submit"
-              disabled={submitting || !effectiveToGroupId || targetOptions.length === 0 || reason.trim().length < 3}
+              disabled={
+                submitting ||
+                !effectiveToGroupId ||
+                targetOptions.length === 0 ||
+                reason.trim().length < 3 ||
+                hasReachedPendingCap ||
+                hasPendingTransferForSource
+              }
               data-testid="submit-group-request-btn"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#174E50] hover:bg-[#133F41] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
             >
@@ -380,7 +434,7 @@ export const StudentGroupRequestsPanel: React.FC<StudentGroupRequestsPanelProps>
                   <div
                     key={req.id}
                     data-testid={`student-group-request-item-${req.id}`}
-                    className="rounded-xl border border-[#E6E8E2] dark:border-slate-800 bg-white dark:bg-[#131E2B] p-3 space-y-1.5 text-xs"
+                    className="edu-card-hover rounded-xl border border-[#E6E8E2] dark:border-slate-800 bg-white dark:bg-[#131E2B] p-3 space-y-1.5 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-[#17213B] dark:text-white">

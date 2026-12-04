@@ -446,7 +446,7 @@ export const AuthPage: React.FC = () => {
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-8 py-10 lg:py-12 lg:min-h-[746px] grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           {/* Editorial Center Value Side */}
           <div className="lg:col-span-7 space-y-6 lg:pt-10">
-            <div className="edu-page-enter inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-white/25 bg-black/35 backdrop-blur-sm text-xs font-semibold text-teal-100">
+            <div className="edu-page-enter edu-float-slow inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-white/25 bg-black/35 backdrop-blur-sm text-xs font-semibold text-teal-100">
               <span className="w-2 h-2 rounded-full bg-teal-400 shrink-0" />
               <span>{t('heroKicker')}</span>
             </div>

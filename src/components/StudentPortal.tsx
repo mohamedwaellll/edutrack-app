@@ -623,7 +623,7 @@ export const StudentPortal: React.FC = () => {
   return (
     <div
       data-testid="role-portal-student"
-      className="min-h-screen bg-[#F8F7F2] dark:bg-[#0B121B] text-[#26334A] dark:text-slate-100 p-4 sm:p-8"
+      className="edu-page-enter min-h-screen bg-[#F8F7F2] dark:bg-[#0B121B] text-[#26334A] dark:text-slate-100 p-4 sm:p-8"
     >
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Header & Verified Identity */}
@@ -796,25 +796,25 @@ export const StudentPortal: React.FC = () => {
               aria-label={t('studentProfileCardAria')}
               className="rounded-2xl bg-white dark:bg-[#131E2B] border border-[#E6E8E2] dark:border-slate-800 p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs shadow-xs"
             >
-              <div className="rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-1 rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1">
                 <span className="text-[#64748B] dark:text-slate-400">{t('studentNameCardLabel')}</span>
                 <p className="text-sm font-bold text-[#17213B] dark:text-white" data-testid="student-card-name">
                   {portalData.student.full_name}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-2 rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1">
                 <span className="text-[#64748B] dark:text-slate-400">{t('studentCodeCardLabel')}</span>
                 <p className="text-sm font-mono font-bold text-[#174E50] dark:text-teal-300" data-testid="student-card-code">
                   {portalData.student.student_code}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-3 rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1">
                 <span className="text-[#64748B] dark:text-slate-400">{t('gradeLevelCardLabel')}</span>
                 <p className="text-sm font-semibold text-[#17213B] dark:text-white" data-testid="student-card-grade">
                   {portalData.student.grade_level}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1.5">
+              <div className="edu-kpi-card edu-tab-enter edu-stagger-4 rounded-xl bg-[#F8F7F2] dark:bg-[#0D1520] border border-[#E6E8E2] dark:border-slate-800 p-4 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#64748B] dark:text-slate-400">{t('currentGroupCardLabel')}</span>
                   {(() => {
