@@ -73,6 +73,7 @@ const MIGRATIONS = [
   '20261204000002_edutrack_mandatory_group_schedule.sql',
   '20261204000003_edutrack_group_request_rate_limit.sql',
   '20261204000004_edutrack_mcq_auto_graded_assignments.sql',
+  '20261204000005_edutrack_restore_service_role_grants.sql',
 ];
 
 export const DEMO_USERS = {
