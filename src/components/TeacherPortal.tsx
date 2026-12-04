@@ -376,7 +376,14 @@ export const TeacherPortal: React.FC = () => {
     setSavingAttendanceStudentId(null);
 
     if (res.error || !res.data) {
-      setAttendanceSaveError(res.error || 'Failed to save student attendance.');
+      const rawErr = res.error || 'Failed to save student attendance.';
+      setAttendanceSaveError(
+        rawErr.includes('NO_ACTIVE_SESSION')
+          ? t('qrNoActiveSessionDetail')
+          : rawErr.includes('SESSION_WINDOW_CLOSED')
+            ? t('qrSessionWindowClosedDetail')
+            : rawErr
+      );
       return;
     }
 
@@ -1220,6 +1227,25 @@ export const TeacherPortal: React.FC = () => {
     await loadStudentRecords(targetGroupId, targetStudent);
   };
 
+  const todayGroupSessions = selectedGroupId
+    ? teacherSchedule.filter(
+        (s) => s.group_id === selectedGroupId && s.day_of_week === cairoClock.dayOfWeek
+      )
+    : [];
+  const sessionRangeText = todayGroupSessions
+    .map((s) => `${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}`)
+    .join(', ');
+  const hasActiveSessionNow = todayGroupSessions.some((s) => {
+    const startM = parseSessionHHMM(s.start_time) - 30;
+    const endM = parseSessionHHMM(s.end_time) + 15;
+    return cairoClock.minutes >= startM && cairoClock.minutes <= endM;
+  });
+  const isTodayAttendanceDate = attendanceDate === getCairoDateString();
+  const canTeacherMarkManual =
+    !teacherScheduleLoading && !teacherScheduleError && isTodayAttendanceDate && hasActiveSessionNow;
+  const canTeacherScanQr =
+    !teacherScheduleLoading && !teacherScheduleError && hasActiveSessionNow;
+
   return (
     <div
       data-testid="role-portal-teacher"
@@ -1909,6 +1935,50 @@ export const TeacherPortal: React.FC = () => {
                     </div>
                   </div>
 
+                  {!teacherScheduleLoading && (
+                    todayGroupSessions.length === 0 ? (
+                      <div
+                        data-testid="teacher-attendance-no-session"
+                        className="p-3.5 rounded-2xl border bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5"
+                      >
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="font-semibold leading-relaxed">
+                          {t('teacherAttendanceNoSessionBanner')}
+                        </span>
+                      </div>
+                    ) : !hasActiveSessionNow ? (
+                      <div
+                        data-testid="teacher-qr-window-closed"
+                        className="p-3.5 rounded-2xl border bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5"
+                      >
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="font-semibold leading-relaxed">
+                          {t('teacherQrWindowClosedBanner').replace('{sessions}', sessionRangeText)}
+                        </span>
+                      </div>
+                    ) : attendanceSubTab === 'manual' && !isTodayAttendanceDate ? (
+                      <div
+                        data-testid="teacher-attendance-non-today"
+                        className="p-3.5 rounded-2xl border bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5"
+                      >
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="font-semibold leading-relaxed">
+                          {t('teacherAttendanceNonTodayBanner')}
+                        </span>
+                      </div>
+                    ) : (
+                      <div
+                        data-testid="teacher-qr-window-open"
+                        className="p-3.5 rounded-2xl border bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs flex items-start gap-2.5"
+                      >
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="font-semibold leading-relaxed">
+                          {t('teacherQrWindowOpenBanner').replace('{sessions}', sessionRangeText)}
+                        </span>
+                      </div>
+                    )
+                  )}
+
                   <div key={attendanceSubTab} className="edu-tab-enter">
                   {attendanceSubTab === 'manual' ? (
                     <div className="space-y-3">
@@ -1994,7 +2064,11 @@ export const TeacherPortal: React.FC = () => {
                                       key={stVal}
                                       type="button"
                                       data-testid={`teacher-mark-${stVal.toLowerCase()}-${item.student_id}`}
-                                      disabled={Boolean(savingAttendanceStudentId) || isRevalidating}
+                                      disabled={
+                                        Boolean(savingAttendanceStudentId) ||
+                                        isRevalidating ||
+                                        !canTeacherMarkManual
+                                      }
                                       onClick={() => void handleSaveTeacherAttendance(item.student_id, stVal)}
                                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
                                         active
@@ -2014,44 +2088,6 @@ export const TeacherPortal: React.FC = () => {
                     </div>
                   ) : (
                     <div className="space-y-4">
-                      {(() => {
-                        const todayGroupSessions = teacherSchedule.filter(
-                          (s) =>
-                            s.group_id === selectedGroupId &&
-                            s.day_of_week === cairoClock.dayOfWeek
-                        );
-                        if (todayGroupSessions.length === 0) return null;
-                        const sessionRangeText = todayGroupSessions
-                          .map((s) => `${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)}`)
-                          .join(', ');
-                        const isWindowOpenNow = todayGroupSessions.some((s) => {
-                          const startM = parseSessionHHMM(s.start_time) - 30;
-                          const endM = parseSessionHHMM(s.end_time) + 15;
-                          return cairoClock.minutes >= startM && cairoClock.minutes <= endM;
-                        });
-                        return (
-                          <div
-                            data-testid={
-                              isWindowOpenNow
-                                ? 'teacher-qr-window-open'
-                                : 'teacher-qr-window-closed'
-                            }
-                            className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2.5 ${
-                              isWindowOpenNow
-                                ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                                : 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                            }`}
-                          >
-                            <Clock className="w-4 h-4 shrink-0 mt-0.5" />
-                            <span className="font-semibold leading-relaxed">
-                              {(isWindowOpenNow
-                                ? t('teacherQrWindowOpenBanner')
-                                : t('teacherQrWindowClosedBanner')
-                              ).replace('{sessions}', sessionRangeText)}
-                            </span>
-                          </div>
-                        );
-                      })()}
                       <AttendanceQRScanner
                         classesList={
                           (portalContext?.groups ?? []).map((g) => ({
@@ -2075,7 +2111,7 @@ export const TeacherPortal: React.FC = () => {
                         onAttendanceRecorded={() => {
                           void loadGroupAttendanceRoster(selectedGroupId, attendanceDate);
                         }}
-                        mutationsDisabled={isRevalidating}
+                        mutationsDisabled={isRevalidating || !canTeacherScanQr}
                       />
                     </div>
                   )}

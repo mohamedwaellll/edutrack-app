@@ -241,6 +241,27 @@ describe('Batch 1 Database Execution: Rooms, Weekly Schedules, Teacher Attendanc
     try {
       const ids = await seedFixture(db);
 
+      // Seed active today Cairo sessions for Group 1 and Group 3 (non-overlapping on Teacher 1)
+      await db.exec(`
+        DO $$
+        DECLARE
+          v_dow SMALLINT := EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::SMALLINT;
+          v_now TIME := (NOW() AT TIME ZONE 'Africa/Cairo')::TIME;
+          v_start1 TIME := GREATEST('00:02:00'::TIME, LEAST('23:32:00'::TIME, v_now - INTERVAL '2 minutes'));
+          v_end1 TIME := v_start1 + INTERVAL '8 minutes';
+          v_start3 TIME := v_end1 + INTERVAL '4 minutes';
+          v_end3 TIME := LEAST('23:59:00'::TIME, v_start3 + INTERVAL '8 minutes');
+          v_r1 UUID;
+          v_r3 UUID;
+        BEGIN
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('TA Room 1', 40, TRUE) RETURNING id INTO v_r1;
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('TA Room 3', 40, TRUE) RETURNING id INTO v_r3;
+          INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time) VALUES
+            ('${ids.group1Id}', v_r1, v_dow, v_start1, v_end1),
+            ('${ids.group3Id}', v_r3, v_dow, v_start3, v_end3);
+        END $$;
+      `);
+
       // Teacher 1 cannot read or scan Group 2 (Math B assigned to Teacher 2)
       await setSessionUser(db, ids.teacher1Uid);
       await expect(

@@ -56,6 +56,7 @@ const SCAN_CODE_KEY_MAP: Record<string, TranslationKey> = {
   INVALID_TOKEN: 'qrCodeInvalidToken',
   EMPTY_TOKEN: 'qrCodeEmptyToken',
   SESSION_WINDOW_CLOSED: 'qrCodeSessionWindowClosed',
+  NO_ACTIVE_SESSION: 'qrCodeNoActiveSession',
   ERROR: 'qrCodeError',
   NOT_FOUND: 'qrCodeNotFound',
 };
@@ -455,6 +456,9 @@ export const AttendanceQRScanner: React.FC<AttendanceQRScannerProps> = ({
     }
     if (code === 'SESSION_WINDOW_CLOSED') {
       return t('qrSessionWindowClosedDetail');
+    }
+    if (code === 'NO_ACTIVE_SESSION') {
+      return t('qrNoActiveSessionDetail');
     }
     return rawMessage;
   };

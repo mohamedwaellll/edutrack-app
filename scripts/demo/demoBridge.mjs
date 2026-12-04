@@ -69,6 +69,7 @@ const MIGRATIONS = [
   '20261202000003_edutrack_request_source_and_grade_labels.sql',
   '20261202000004_edutrack_cairo_attendance_and_exam_time_bounds.sql',
   '20261202000005_edutrack_teacher_qr_session_window.sql',
+  '20261204000001_edutrack_strict_teacher_attendance_session_lock.sql',
 ];
 
 export const DEMO_USERS = {
@@ -236,6 +237,10 @@ async function initDemoDatabase() {
     DECLARE
       v_room JSONB;
       v_lab JSONB;
+      v_demo_dow SMALLINT := EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::SMALLINT;
+      v_demo_now TIME := (NOW() AT TIME ZONE 'Africa/Cairo')::TIME;
+      v_demo_start TIME := GREATEST('00:05:00'::TIME, LEAST('22:50:00'::TIME, v_demo_now - INTERVAL '5 minutes'));
+      v_demo_end TIME := LEAST('23:55:00'::TIME, v_demo_start + INTERVAL '90 minutes');
     BEGIN
       v_room := public.admin_upsert_room(NULL, 'Hall A', 30, 'Floor 1', TRUE, TRUE, 'smartboard');
       v_lab := public.admin_upsert_room(NULL, 'Lab B', 20, 'Floor 2', TRUE, FALSE, 'whiteboard');
@@ -251,16 +256,16 @@ async function initDemoDatabase() {
         NULL,
         '${GROUP_ID}'::uuid,
         (v_room ->> 'id')::uuid,
-        0::smallint,
-        '16:00'::time,
-        '17:30'::time,
-        'Weekly Physics Session'
+        v_demo_dow,
+        v_demo_start,
+        v_demo_end,
+        'Live Demo Physics Session'
       );
       PERFORM public.admin_upsert_class_session(
         NULL,
         '${GROUP_2_ID}'::uuid,
         (v_lab ->> 'id')::uuid,
-        2::smallint,
+        ((v_demo_dow + 2) % 7)::smallint,
         '16:00'::time,
         '17:30'::time,
         'Weekly Math Session'

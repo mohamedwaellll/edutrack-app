@@ -614,12 +614,19 @@ export const translations = {
     qrCodeInvalidToken: '⛔ Invalid QR Badge',
     qrCodeEmptyToken: '⛔ Empty Token',
     qrCodeSessionWindowClosed: '🔒 Session Window Closed',
+    qrCodeNoActiveSession: '🔒 No Active Session Today',
     qrSessionWindowClosedDetail:
-      'QR scanning for teachers is open from 30 min before class until 15 min after it ends (including any admin extension). Contact an admin for manual overrides.',
+      'Teacher attendance (Manual & QR) is open from 30 min before class until 15 min after it ends (including any admin extension). Contact an admin for manual overrides.',
+    qrNoActiveSessionDetail:
+      'No class session is scheduled for this group today. Attendance marking is locked for teachers; contact an administrator to add a session or override manually.',
     teacherQrWindowOpenBanner:
-      'QR attendance window is OPEN now ({sessions}) — closes 15 min after session end (auto-extends if admin extends class).',
+      'Attendance window is OPEN now ({sessions}) — Manual & QR close 15 min after session end (auto-extends if admin extends class).',
     teacherQrWindowClosedBanner:
-      'Teacher QR window is currently CLOSED ({sessions}). Scanning opens 30 min before start and closes 15 min after end; attendance records stay visible and admins can override manually or extend the session.',
+      'Attendance marking (Manual & QR) is currently CLOSED ({sessions}). It opens 30 min before start and closes 15 min after end; records stay visible read-only and admins can override or extend the session.',
+    teacherAttendanceNoSessionBanner:
+      'No class session is scheduled for this group today — Manual & QR attendance marking is locked for teachers. Records stay visible read-only; admins can add a session or override manually.',
+    teacherAttendanceNonTodayBanner:
+      'Viewing a non-today date — teachers can only mark attendance during today\'s active class session. Past/future edits require an administrator.',
     qrCodeError: '⛔ Scan Error',
     qrCodeNotFound: '⚠️ Unreadable QR',
     sessionScanFeedTitle: 'Session Scan Feed',
@@ -2112,12 +2119,19 @@ export const translations = {
     qrCodeInvalidToken: '⛔ كارت QR غير صالح',
     qrCodeEmptyToken: '⛔ الرمز فارغ',
     qrCodeSessionWindowClosed: '🔒 نافذة الحصة مغلقة',
+    qrCodeNoActiveSession: '🔒 لا توجد حصة مجدولة اليوم',
     qrSessionWindowClosedDetail:
-      'مسح الـ QR للمدرّس متاح من قبل بداية الحصة بـ 30 دقيقة وحتى بعد نهايتها بـ 15 دقيقة (شاملة أي تمديد). تواصل مع الأدمن للتعديل اليدوي أو تمديد الحصة.',
+      'تسجيل الحضور للمدرّس (اليدوي وQR) متاح من قبل بداية الحصة بـ 30 دقيقة وحتى بعد نهايتها بـ 15 دقيقة (شاملة أي تمديد). تواصل مع الأدمن للتعديل اليدوي أو تمديد الحصة.',
+    qrNoActiveSessionDetail:
+      'لا توجد حصة مجدولة لهذه المجموعة اليوم. تسجيل الحضور مغلق للمدرّس؛ تواصل مع الأدمن لإضافة حصة أو التعديل اليدوي.',
     teacherQrWindowOpenBanner:
-      'نافذة تسجيل الحضور بالـ QR مفتوحة الآن ({sessions}) — تُغلق بعد نهاية الحصة بـ 15 دقيقة (وتتمدّد تلقائيًا عند تمديد الحصة).',
+      'نافذة تسجيل الحضور (اليدوي وQR) مفتوحة الآن ({sessions}) — تُغلق بعد نهاية الحصة بـ 15 دقيقة (وتتمدّد تلقائيًا عند تمديد الحصة).',
     teacherQrWindowClosedBanner:
-      'نافذة مسح الـ QR للمدرّس مغلقة حاليًا ({sessions}). يفتح المسح قبل الحصة بـ 30 دقيقة ويُغلق بعد نهايتها بـ 15 دقيقة؛ السجل يظل متاحًا للعرض ويمكن للأدمن التعديل اليدوي أو تمديد الحصة.',
+      'تسجيل الحضور (اليدوي وQR) مغلق حاليًا ({sessions}). يفتح قبل الحصة بـ 30 دقيقة ويُغلق بعد نهايتها بـ 15 دقيقة؛ السجل يظل متاحًا للعرض فقط ويمكن للأدمن التعديل أو تمديد الحصة.',
+    teacherAttendanceNoSessionBanner:
+      'لا توجد حصة مجدولة لهذه المجموعة اليوم — تسجيل الحضور (اليدوي وQR) مغلق للمدرّس. السجل متاح للعرض فقط، ويمكن للأدمن إضافة حصة أو التعديل يدويًا.',
+    teacherAttendanceNonTodayBanner:
+      'أنت تستعرض تاريخًا غير اليوم — يمكن للمدرّس تسجيل الحضور أثناء الحصة النشطة اليوم فقط. التعديل للأيام الأخرى متاح للأدمن.',
     qrCodeError: '⛔ خطأ في المسح',
     qrCodeNotFound: '⚠️ تعذر قراءة رمز QR',
     sessionScanFeedTitle: 'سجل مسح الجلسة',

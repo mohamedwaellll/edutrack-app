@@ -272,6 +272,23 @@ describe('Batch 1 UI & Integration Flows', () => {
       code: 'RECORDED',
       message: 'Check-in confirmed',
     });
+    const cairoParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Cairo',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date());
+    const dowMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const cairoDow = dowMap[cairoParts.find((p) => p.type === 'weekday')?.value ?? 'Sun'] ?? 0;
+    const cairoMins =
+      (Number(cairoParts.find((p) => p.type === 'hour')?.value ?? '12') % 24) * 60 +
+      Number(cairoParts.find((p) => p.type === 'minute')?.value ?? '0');
+    const startMins = Math.max(0, Math.min(23 * 60 + 20, cairoMins - 15));
+    const endMins = Math.min(23 * 60 + 55, startMins + 60);
+    const fmtM = (m: number) =>
+      `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
     vi.spyOn(scheduleService, 'getTeacherWeeklySchedule').mockResolvedValue({
       data: [
         {
@@ -284,9 +301,9 @@ describe('Batch 1 UI & Integration Flows', () => {
           room_id: 'rm-1',
           room_name: 'Hall A',
           floor_or_location: 'Floor 1',
-          day_of_week: 0,
-          start_time: '16:00',
-          end_time: '18:00',
+          day_of_week: cairoDow,
+          start_time: fmtM(startMins),
+          end_time: fmtM(endMins),
           notes: null,
         },
       ],
@@ -440,5 +457,52 @@ describe('Batch 1 UI & Integration Flows', () => {
 
     render(<App />);
     await waitFor(() => expect(screen.getByTestId('student-schedule-session-stu-sess-1')).toBeDefined());
+  });
+
+  it('3. Locks Teacher Manual Roll Call & QR Scanner read-only when group has no scheduled session today', async () => {
+    vi.restoreAllMocks();
+    mockPortalAuthSession('u-t1', 't1@edutrack.local', 'teacher', 'Mr. Rami');
+    vi.spyOn(teacherPortalService, 'getTeacherPortalContext').mockResolvedValue({
+      data: {
+        linked: true,
+        teacher: { id: 't-1', full_name: 'Mr. Rami', subject: 'Physics' },
+        groups: [{ id: 'g-1', name: 'Physics A', grade_level: 'Grade 10', student_count: 1 }],
+      },
+      error: null,
+    });
+    vi.spyOn(teacherPortalService, 'getTeacherGroupStudents').mockResolvedValue({
+      data: {
+        group: { id: 'g-1', name: 'Physics A', grade_level: 'Grade 10' },
+        students: [
+          { id: 's-1', full_name: 'Youssef Tariq', student_code: 'ET-101', status: 'active', group_id: 'g-1' },
+        ],
+      },
+      error: null,
+    });
+    vi.spyOn(teacherPortalService, 'getTeacherAssignments').mockResolvedValue({ data: [], error: null });
+    vi.spyOn(teacherPortalService, 'getTeacherGroupAttendance').mockResolvedValue({
+      data: [
+        {
+          student_id: 's-1',
+          student_name: 'Youssef Tariq',
+          student_code: 'ET-101',
+          group_id: 'g-1',
+          attendance_id: null,
+          status: 'Not marked',
+          check_in_time: null,
+          date: '2026-12-04',
+        },
+      ],
+      error: null,
+    });
+    vi.spyOn(scheduleService, 'getTeacherWeeklySchedule').mockResolvedValue({
+      data: [],
+      error: null,
+    });
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId('teacher-attendance-no-session')).toBeDefined());
+    await waitFor(() => expect(screen.getByTestId('teacher-mark-present-s-1')).toBeDefined());
+    expect((screen.getByTestId('teacher-mark-present-s-1') as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -405,6 +405,21 @@ describe('Graduation Committee Edge Cases Hardening (PGlite)', () => {
       }
 
       const sessionId = '59000000-0000-4000-8000-000000000001';
+
+      // 0. With NO scheduled session today on Group A, BOTH Teacher QR & Manual Roll Call lock (NO_ACTIVE_SESSION)
+      await setSessionUser(db, ids.teacher1Uid);
+      const noSessQr = await db.query<{ res: { success: boolean; code: string } }>(
+        `SELECT public.record_teacher_qr_attendance('QR-E101', '${ids.groupAId}') AS res;`
+      );
+      expect(noSessQr.rows[0].res.success).toBe(false);
+      expect(noSessQr.rows[0].res.code).toBe('NO_ACTIVE_SESSION');
+      await expect(
+        db.query(
+          `SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, NULL, 'Present'::public.attendance_status);`,
+          [ids.student1Id, ids.groupAId]
+        )
+      ).rejects.toThrow(/NO_ACTIVE_SESSION/);
+
       await db.exec(`
         RESET ROLE;
         INSERT INTO public.class_sessions (id, group_id, room_id, day_of_week, start_time, end_time)
@@ -413,13 +428,19 @@ describe('Graduation Committee Edge Cases Hardening (PGlite)', () => {
         VALUES ('${ids.student2Id}', '${ids.groupAId}');
       `);
 
-      // 1. Teacher scan after session closed (>15 min past end_time) -> SESSION_WINDOW_CLOSED
+      // 1. Teacher scan & manual mark after session closed (>15 min past end_time) -> SESSION_WINDOW_CLOSED
       await setSessionUser(db, ids.teacher1Uid);
       const closedScan = await db.query<{ res: { success: boolean; code: string } }>(
         `SELECT public.record_teacher_qr_attendance('QR-E101', '${ids.groupAId}') AS res;`
       );
       expect(closedScan.rows[0].res.success).toBe(false);
       expect(closedScan.rows[0].res.code).toBe('SESSION_WINDOW_CLOSED');
+      await expect(
+        db.query(
+          `SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, NULL, 'Present'::public.attendance_status);`,
+          [ids.student1Id, ids.groupAId]
+        )
+      ).rejects.toThrow(/SESSION_WINDOW_CLOSED/);
 
       // 2. Admin QR scan still works as explicit override outside session window
       await setSessionUser(db, ids.adminUid);
@@ -429,7 +450,7 @@ describe('Graduation Committee Edge Cases Hardening (PGlite)', () => {
       expect(adminOverride.rows[0].res.success).toBe(true);
       expect(adminOverride.rows[0].res.code).toBe('RECORDED');
 
-      // 3. Admin extends the session -> teacher QR window re-opens automatically
+      // 3. Admin extends the session -> BOTH teacher QR & manual roll call re-open automatically
       await db.query(
         `SELECT public.admin_extend_class_session_and_notify($1::uuid, $2::time, $3);`,
         [sessionId, row.extended_end.slice(0, 5), 'Extended Q&A']
@@ -444,6 +465,12 @@ describe('Graduation Committee Edge Cases Hardening (PGlite)', () => {
       expect(reopenedScan.rows[0].res.success).toBe(true);
       expect(reopenedScan.rows[0].res.code).toBe('RECORDED');
       expect(reopenedScan.rows[0].res.attendance.status).toBe('Late');
+
+      const reopenedManual = await db.query<{ res: { status: string } }>(
+        `SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, NULL, 'Excused'::public.attendance_status) AS res;`,
+        [ids.student1Id, ids.groupAId]
+      );
+      expect(reopenedManual.rows[0].res.status).toBe('Excused');
     } finally {
       await db.close();
     }

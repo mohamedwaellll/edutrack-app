@@ -100,6 +100,34 @@ describe('Batch 7R Database Execution: QA Hardening Closure for All 5 Field Find
     return ids;
   }
 
+  async function seedActiveSessionsFor7R(
+    db: PGlite,
+    groupIds: string[]
+  ) {
+    await db.exec(`
+      RESET ROLE;
+      DO $$
+      DECLARE
+        v_dow SMALLINT := EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::SMALLINT;
+        v_now TIME := (NOW() AT TIME ZONE 'Africa/Cairo')::TIME;
+        v_start TIME := GREATEST('00:02:00'::TIME, LEAST('23:45:00'::TIME, v_now - INTERVAL '2 minutes'));
+        v_end TIME := LEAST('23:59:00'::TIME, v_start + INTERVAL '30 minutes');
+        v_gid UUID;
+        v_idx INT := 0;
+        v_rid UUID;
+      BEGIN
+        FOREACH v_gid IN ARRAY ARRAY[${groupIds.map((g) => `'${g}'::uuid`).join(', ')}] LOOP
+          v_idx := v_idx + 1;
+          INSERT INTO public.rooms (name, capacity, is_active)
+          VALUES ('Room 7R-' || v_idx || '-' || substring(v_gid::text from 1 for 4), 40, TRUE)
+          RETURNING id INTO v_rid;
+          INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time)
+          VALUES (v_gid, v_rid, v_dow, v_start, v_end);
+        END LOOP;
+      END $$;
+    `);
+  }
+
   it('1. Rejects stale exam draft version via STALE_DRAFT_VERSION without overwriting newer server answer', async () => {
     const db = await createMigratedDb();
     try {
@@ -184,6 +212,7 @@ describe('Batch 7R Database Execution: QA Hardening Closure for All 5 Field Find
     const db = await createMigratedDb();
     try {
       const ids = await seedCenterFixture(db);
+      await seedActiveSessionsFor7R(db, [ids.physAltGroupId]);
       const datesRes = await db.query<{ today: string; tomorrow: string }>(`
         SELECT
           (NOW() AT TIME ZONE 'Africa/Cairo')::DATE::TEXT AS today,
@@ -267,7 +296,7 @@ describe('Batch 7R Database Execution: QA Hardening Closure for All 5 Field Find
           `SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, $3::date, 'Present') AS res;`,
           [ids.studentId, ids.physAltGroupId, tomorrow]
         )
-      ).rejects.toThrow(/does not currently belong/i);
+      ).rejects.toThrow(/SESSION_WINDOW_CLOSED|does not currently belong/i);
     } finally {
       await db.close();
     }
@@ -448,15 +477,16 @@ describe('Batch 7R Database Execution: QA Hardening Closure for All 5 Field Find
     const db = await createMigratedDb();
     try {
       const ids = await seedCenterFixture(db);
+      await seedActiveSessionsFor7R(db, [ids.physGroupId]);
       await setSessionUser(db, ids.physTeacherUid);
 
       // Teacher records 18/20 grade + attendance in Physics 7R
       await db.query(
-        `SELECT public.save_teacher_student_grade($1::uuid, $2::uuid, 'End of Term Final', 'exam', 18, 20, CURRENT_DATE, 'Well done') AS res;`,
+        `SELECT public.save_teacher_student_grade($1::uuid, $2::uuid, 'End of Term Final', 'exam', 18, 20, (NOW() AT TIME ZONE 'Africa/Cairo')::DATE, 'Well done') AS res;`,
         [ids.physGroupId, ids.studentId]
       );
       await db.query(
-        `SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, CURRENT_DATE, 'Present') AS res;`,
+        `SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, (NOW() AT TIME ZONE 'Africa/Cairo')::DATE, 'Present') AS res;`,
         [ids.studentId, ids.physGroupId]
       );
 
@@ -792,6 +822,7 @@ describe('Batch 7R Database Execution: QA Hardening Closure for All 5 Field Find
         [mkReq.rows[0].res.id]
       );
 
+      await seedActiveSessionsFor7R(db, [ids.physGroupId, ids.physAltGroupId]);
       await db.exec(`RESET ROLE;`);
       await setSessionUser(db, ids.physTeacherUid);
       const physRoster = await db.query<{ res: Array<{ student_id: string }> }>(
@@ -931,6 +962,7 @@ describe('Batch 7R Database Execution: QA Hardening Closure for All 5 Field Find
       ).rejects.toThrow(/permission denied/i);
 
       // Teachers STILL list rosters and record both manual & QR student attendance cleanly after 000009
+      await seedActiveSessionsFor7R(db, [ids.physGroupId, ids.physAltGroupId]);
       await db.exec(`RESET ROLE;`);
       await setSessionUser(db, ids.physTeacherUid);
       const physRoster = await db.query<{ res: Array<{ student_id: string }> }>(

@@ -116,9 +116,8 @@ describe('Batch 4 Database Execution: Analytics, Reporting, Bonus Points & Gamif
     try {
       const ids = await seedFixture(db);
 
-      // Teacher records 3 consecutive Present days for Youssef Tariq (3 * 10 = 30 pts, streak = 3)
-      // and 2 Absent days for Omar Hassan (attendance_rate = 0% -> at-risk)
-      await setSessionUser(db, ids.teacher1Uid);
+      // Seed active today Cairo session for Group 1; seed historical attendance as admin for d2/d1 and mark today d0 as teacher
+      await setSessionUser(db, ids.adminUid);
       const todayRes = await db.query<{ d0: string; d1: string; d2: string }>(`
         SELECT
           ((NOW() AT TIME ZONE 'Africa/Cairo')::date)::text AS d0,
@@ -126,10 +125,27 @@ describe('Batch 4 Database Execution: Analytics, Reporting, Bonus Points & Gamif
           ((NOW() AT TIME ZONE 'Africa/Cairo')::date - 2)::text AS d2;
       `);
       const { d0, d1, d2 } = todayRes.rows[0];
-      await db.query(`SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, $3::date, 'Present');`, [ids.student1Id, ids.group1Id, d2]);
-      await db.query(`SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, $3::date, 'Present');`, [ids.student1Id, ids.group1Id, d1]);
+      await db.exec(`
+        RESET ROLE;
+        DO $$
+        DECLARE
+          v_dow SMALLINT := EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::SMALLINT;
+          v_now TIME := (NOW() AT TIME ZONE 'Africa/Cairo')::TIME;
+          v_start TIME := GREATEST('00:02:00'::TIME, LEAST('23:45:00'::TIME, v_now - INTERVAL '2 minutes'));
+          v_end TIME := LEAST('23:59:00'::TIME, v_start + INTERVAL '30 minutes');
+          v_r1 UUID;
+        BEGIN
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('Analytics Room 1', 40, TRUE) RETURNING id INTO v_r1;
+          INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time)
+          VALUES ('${ids.group1Id}', v_r1, v_dow, v_start, v_end);
+        END $$;
+      `);
+      await db.query(`INSERT INTO public.attendance (student_id, group_id, date, status, scan_method, scanned_by) VALUES ($1::uuid, $2::uuid, $3::date, 'Present', 'manual', $4::uuid), ($1::uuid, $2::uuid, $5::date, 'Present', 'manual', $4::uuid);`, [ids.student1Id, ids.group1Id, d2, ids.adminUid, d1]);
+      await db.query(`INSERT INTO public.attendance (student_id, group_id, date, status, scan_method, scanned_by) VALUES ($1::uuid, $2::uuid, $3::date, 'Absent', 'manual', $4::uuid);`, [ids.student2Id, ids.group1Id, d1, ids.adminUid]);
+
+      // Teacher records today's (d0) attendance during the active session
+      await setSessionUser(db, ids.teacher1Uid);
       await db.query(`SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, $3::date, 'Present');`, [ids.student1Id, ids.group1Id, d0]);
-      await db.query(`SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, $3::date, 'Absent');`, [ids.student2Id, ids.group1Id, d1]);
       await db.query(`SELECT public.save_teacher_student_attendance($1::uuid, $2::uuid, $3::date, 'Absent');`, [ids.student2Id, ids.group1Id, d0]);
 
       // Teacher creates assignment (+15 when submitted) & exam (+20 when submitted + >=85% -> +25 excellence)

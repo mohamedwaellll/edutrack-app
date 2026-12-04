@@ -122,6 +122,22 @@ describe('Batch 2 Database Execution: Notifications Center, Triggers, Exam Alert
 
       const ids = await seedFixture(db);
 
+      // Seed an active today Cairo session for Group 1 so teacher attendance RPCs succeed
+      await db.exec(`
+        DO $$
+        DECLARE
+          v_dow SMALLINT := EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::SMALLINT;
+          v_now TIME := (NOW() AT TIME ZONE 'Africa/Cairo')::TIME;
+          v_start TIME := GREATEST('00:02:00'::TIME, LEAST('23:45:00'::TIME, v_now - INTERVAL '2 minutes'));
+          v_end TIME := LEAST('23:59:00'::TIME, v_start + INTERVAL '30 minutes');
+          v_r1 UUID;
+        BEGIN
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('Notif Room 1', 40, TRUE) RETURNING id INTO v_r1;
+          INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time)
+          VALUES ('${ids.group1Id}', v_r1, v_dow, v_start, v_end);
+        END $$;
+      `);
+
       // Teacher 1 scans QR-3001 (Present) and marks Omar Absent manually
       await setSessionUser(db, ids.teacher1Uid);
       await db.query(`SELECT public.record_teacher_qr_attendance('QR-3001', $1::uuid);`, [ids.group1Id]);

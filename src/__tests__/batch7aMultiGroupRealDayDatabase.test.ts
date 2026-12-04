@@ -124,6 +124,29 @@ describe('Batch 7A Database Acceptance: Multi-Group Full Real-Day Flow (PGlite)'
         ids.gMath,
       ]);
 
+      // Seed active today Cairo sessions for Physics and Math so Teacher QR check-ins are within open window
+      await db.exec(`
+        RESET ROLE;
+        DO $$
+        DECLARE
+          v_dow SMALLINT := EXTRACT(DOW FROM (NOW() AT TIME ZONE 'Africa/Cairo')::DATE)::SMALLINT;
+          v_now TIME := (NOW() AT TIME ZONE 'Africa/Cairo')::TIME;
+          v_start TIME := GREATEST('00:02:00'::TIME, LEAST('23:45:00'::TIME, v_now - INTERVAL '2 minutes'));
+          v_end TIME := LEAST('23:59:00'::TIME, v_start + INTERVAL '30 minutes');
+          v_r1 UUID;
+          v_r2 UUID;
+          v_r3 UUID;
+        BEGIN
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('Phys Room 7A', 40, TRUE) RETURNING id INTO v_r1;
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('Math Room 7A', 40, TRUE) RETURNING id INTO v_r2;
+          INSERT INTO public.rooms (name, capacity, is_active) VALUES ('Chem Room 7A', 40, TRUE) RETURNING id INTO v_r3;
+          INSERT INTO public.class_sessions (group_id, room_id, day_of_week, start_time, end_time) VALUES
+            ('${ids.gPhys}', v_r1, v_dow, v_start, v_end),
+            ('${ids.gMath}', v_r2, v_dow, v_start, v_end),
+            ('${ids.gChem}', v_r3, v_dow, v_start, v_end);
+        END $$;
+      `);
+
       // 1. Same-day QR attendance + deduplication inside each group
       await setSessionUser(db, ids.tPhysUid);
       const physScan1 = await db.query<{ r: { success: boolean; code: string; attendance: { group_id: string; status: string } } }>(
